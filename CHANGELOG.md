@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.0](https://github.com/jamiephan/openwebcontainer/compare/v0.2.0...v0.3.0) (2026-12-06)
+
+
+### Features
+
+* **demo:** full template switch, preview placeholder, file icons, working Ctrl+C ([#16](https://github.com/jamiephan/openwebcontainer/issues/16)) ([cc77fae](https://github.com/jamiephan/openwebcontainer/commit/cc77fae4c9bdee7af3e12568180831308de99bc3))
+* **runtime:** emulate Node.js 26.14.0, with TypeScript stripping and node:sqlite ([#18](https://github.com/jamiephan/openwebcontainer/issues/18)) ([d6f374c](https://github.com/jamiephan/openwebcontainer/commit/d6f374ca40b6b191c5ed7869a99fcd2b6e9abcf7))
+* **shell:** add busybox-style applets in Rust (sed, awk, tar, gzip, …) ([#19](https://github.com/jamiephan/openwebcontainer/issues/19)) ([8e2e70c](https://github.com/jamiephan/openwebcontainer/commit/8e2e70cedff6c24eb065a793d97e14580b59543e))
+
 ## [0.2.0](https://github.com/jamiephan/openwebcontainer/compare/v0.1.0...v0.2.0) (2026-12-06)
 
 
