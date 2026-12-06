@@ -505,7 +505,7 @@ pub struct Hmac {
 impl Hmac {
     #[wasm_bindgen(constructor)]
     pub fn new(alg: String, key: &[u8]) -> Result<Hmac, JsValue> {
-        use hmac::Mac;
+        use hmac::KeyInit;
         let inner = match alg.to_ascii_lowercase().replace('-', "").as_str() {
             "md5" => HmacImpl::Md5(hmac::Hmac::new_from_slice(key).unwrap()),
             "sha1" => HmacImpl::Sha1(hmac::Hmac::new_from_slice(key).unwrap()),

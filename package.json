@@ -12,9 +12,9 @@
     "test": "bash scripts/test.sh"
   },
   "devDependencies": {
-    "@xterm/xterm": "^5.5.0",
-    "@xterm/addon-fit": "^0.10.0",
-    "esbuild": "^0.25.0",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "esbuild": "^0.28.2",
     "playwright": "^1.50.0",
     "wrangler": "^4.0.0"
   }
