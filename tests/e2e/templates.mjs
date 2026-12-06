@@ -51,8 +51,15 @@ export const templateTests = Object.entries(templates)
               f.src = u;
               document.body.appendChild(f);
               const t0 = Date.now();
+              // text of the page including open shadow roots (web components such as Lit)
+              const text = (n) => {
+                if (n.nodeType === 3) return n.data;
+                let s = n.shadowRoot ? text(n.shadowRoot) : '';
+                for (const c of n.childNodes) s += text(c);
+                return s;
+              };
               const poll = () => {
-                const body = f.contentDocument?.body?.textContent || '';
+                const body = f.contentDocument?.body ? text(f.contentDocument.body) : '';
                 if (body.includes(expect) || Date.now() - t0 > 15000) resolve(body);
                 else setTimeout(poll, 500);
               };

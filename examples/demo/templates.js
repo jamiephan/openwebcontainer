@@ -95,6 +95,48 @@ export const templates = {
     command: 'npm install && npm run dev',
     test: { port: 5173, expect: 'Hello from Tailwind' },
   },
+  solid: {
+    label: 'Solid',
+    group: 'Frontend (Vite)',
+    source: 'npm create vite@latest -- --template solid',
+    open: 'src/App.jsx',
+    command: 'npm install && npm run dev',
+    test: { port: 5173, expect: 'Count is 0' },
+  },
+  preact: {
+    label: 'Preact',
+    group: 'Frontend (Vite)',
+    source: 'npm create vite@latest -- --template preact',
+    open: 'src/app.jsx',
+    command: 'npm install && npm run dev',
+    test: { port: 5173, expect: 'Count is 0' },
+  },
+  lit: {
+    label: 'Lit',
+    group: 'Frontend (Vite)',
+    source: 'npm create vite@latest -- --template lit',
+    open: 'src/my-element.js',
+    command: 'npm install && npm run dev',
+    test: { port: 5173, expect: 'Count is 0' },
+  },
+  qwik: {
+    label: 'Qwik',
+    group: 'Frontend (Vite)',
+    source: 'npm create vite@latest -- --template qwik',
+    open: 'src/app.jsx',
+    command: 'npm install && npm run dev',
+    test: { port: 5173, expect: 'Count is 0' },
+  },
+
+  // ------------------------------------------------------------------ frontend (other build tools)
+  angular: {
+    label: 'Angular',
+    group: 'Frontend',
+    source: 'npx @angular/cli@latest new --defaults',
+    open: 'src/app/app.html',
+    command: 'npm install && npm start',
+    test: { port: 4200, expect: 'Congratulations! Your app is running.' },
+  },
 
   // ------------------------------------------------------------------ backend
   express: {
