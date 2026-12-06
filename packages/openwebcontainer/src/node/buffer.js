@@ -1,0 +1,88 @@
+// node:buffer — the `buffer` npm package (a faithful Uint8Array-based Buffer) plus the
+// pieces it lacks: base64url, isUtf8/isAscii, Blob/File, atob/btoa, constants.
+import * as npmBuffer from 'buffer/index.js';
+
+const B = npmBuffer.Buffer;
+
+const b64ToUrl = (s) => s.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const urlToB64 = (s) => {
+  s = String(s).replace(/-/g, '+').replace(/_/g, '/').replace(/[^A-Za-z0-9+/]/g, '');
+  while (s.length % 4) s += '=';
+  return s;
+};
+
+const origToString = B.prototype.toString;
+B.prototype.toString = function (encoding, start, end) {
+  if (typeof encoding === 'string' && encoding.toLowerCase() === 'base64url') {
+    return b64ToUrl(origToString.call(this, 'base64', start, end));
+  }
+  return origToString.apply(this, arguments);
+};
+const origFrom = B.from;
+B.from = function (value, encodingOrOffset, length) {
+  if (typeof value === 'string' && typeof encodingOrOffset === 'string' && encodingOrOffset.toLowerCase() === 'base64url') {
+    return origFrom.call(B, urlToB64(value), 'base64');
+  }
+  return origFrom.apply(B, arguments);
+};
+const origIsEncoding = B.isEncoding;
+B.isEncoding = (e) => (typeof e === 'string' && e.toLowerCase() === 'base64url') || origIsEncoding(e);
+const origByteLength = B.byteLength;
+B.byteLength = function (s, enc) {
+  if (typeof s === 'string' && typeof enc === 'string' && enc.toLowerCase() === 'base64url') return origByteLength(urlToB64(s), 'base64');
+  return origByteLength.apply(B, arguments);
+};
+const origWrite = B.prototype.write;
+B.prototype.write = function (string, offset, length, encoding) {
+  for (const [i, a] of [offset, length, encoding].entries()) {
+    if (typeof a === 'string' && a.toLowerCase() === 'base64url') {
+      const args = [urlToB64(string), offset, length, encoding];
+      args[i + 1] = 'base64';
+      return origWrite.apply(this, args);
+    }
+  }
+  return origWrite.apply(this, arguments);
+};
+if (!B.copyBytesFrom) {
+  B.copyBytesFrom = (view, offset = 0, length) => {
+    const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+    const per = view.BYTES_PER_ELEMENT || 1;
+    const start = offset * per;
+    const end = length === undefined ? bytes.length : start + length * per;
+    return B.from(bytes.slice(start, end));
+  };
+}
+
+export const Buffer = B;
+export const SlowBuffer = npmBuffer.SlowBuffer;
+export const kMaxLength = npmBuffer.kMaxLength;
+export const kStringMaxLength = 2 ** 29 - 24;
+export const INSPECT_MAX_BYTES = 50;
+export const constants = { MAX_LENGTH: npmBuffer.kMaxLength, MAX_STRING_LENGTH: kStringMaxLength };
+export const Blob = globalThis.Blob;
+export const File = globalThis.File;
+export const atob = globalThis.atob.bind(globalThis);
+export const btoa = globalThis.btoa.bind(globalThis);
+const utf8 = new TextDecoder('utf-8', { fatal: true });
+export function isUtf8(input) {
+  try {
+    utf8.decode(input);
+    return true;
+  } catch {
+    return false;
+  }
+}
+export function isAscii(input) {
+  const b = input instanceof Uint8Array ? input : new Uint8Array(input);
+  for (let i = 0; i < b.length; i++) if (b[i] > 127) return false;
+  return true;
+}
+export function transcode(source, from, to) {
+  return B.from(B.from(source).toString(from), to);
+}
+export function resolveObjectURL() {
+  return undefined;
+}
+
+const buffer = { Buffer, SlowBuffer, kMaxLength, kStringMaxLength, INSPECT_MAX_BYTES, constants, Blob, File, atob, btoa, isUtf8, isAscii, transcode, resolveObjectURL };
+export default buffer;

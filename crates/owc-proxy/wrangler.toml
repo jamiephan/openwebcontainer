@@ -1,0 +1,28 @@
+# Cloudflare Worker: OpenWebContainer edge proxy + static host for the web app.
+name = "owc-proxy"
+main = "build/worker/shim.mjs"
+compatibility_date = "2026-11-01"
+
+[build]
+command = "cargo install -q worker-build && worker-build --release"
+
+# The browser app (built by the main build into dist/web, including a
+# `_headers` file that sets COOP/COEP). Static files are served first; only
+# /__owc/* always runs the worker, and asset misses fall through to it (404 JSON).
+[assets]
+directory = "../../dist/web"
+run_worker_first = ["/__owc/*"]
+
+# Plain-text configuration. Override per environment, with `--var KEY:VALUE`,
+# or locally via `.dev.vars` (see .dev.vars.example).
+[vars]
+# Comma-separated destination allow-list for /__owc/proxy and /__owc/relay.
+# Supports exact hosts and `*.example.com` wildcards. Empty = allow all
+# (an open proxy; set this in production).
+ALLOWED_HOSTS = ""
+# Reject localhost / *.localhost and loopback/private/link-local IP literals.
+BLOCK_PRIVATE = "true"
+# Enable the TCP-over-WebSocket relay (/__owc/relay).
+RELAY_ENABLED = "true"
+# Upstream registry for /__owc/npm/*.
+NPM_REGISTRY = "https://registry.npmjs.org"

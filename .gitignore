@@ -1,0 +1,6 @@
+target/
+node_modules/
+dist/
+packages/openwebcontainer/wasm/
+.wrangler/
+*.log

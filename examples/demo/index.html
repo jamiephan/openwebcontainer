@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OpenWebContainer — Node.js in your browser</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="xterm.css" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <img src="favicon.svg" alt="" width="22" height="22" />
+        <strong>OpenWebContainer</strong>
+        <span class="tag">Rust + WASM</span>
+      </div>
+      <div class="templates">
+        <label for="template">Template</label>
+        <select id="template">
+          <option value="express">Express server</option>
+          <option value="vite">Vite (HMR)</option>
+          <option value="node">Plain Node.js</option>
+        </select>
+        <button id="load">Load</button>
+      </div>
+      <div id="status" class="status">booting…</div>
+    </header>
+    <main>
+      <section class="files">
+        <div class="pane-title">Files <button id="refresh" title="Refresh">⟳</button></div>
+        <ul id="tree"></ul>
+      </section>
+      <section class="editor">
+        <div class="pane-title"><span id="filename">—</span><span class="hint">Ctrl/⌘+S to save</span></div>
+        <textarea id="code" spellcheck="false" placeholder="Select a file"></textarea>
+      </section>
+      <section class="preview">
+        <div class="pane-title">
+          <span>Preview</span>
+          <input id="url" readonly placeholder="waiting for a server…" />
+          <button id="reload" title="Reload">⟳</button>
+          <a id="open" target="_blank" rel="noopener" title="Open in new tab">↗</a>
+        </div>
+        <iframe id="preview" title="preview"></iframe>
+      </section>
+      <section class="terminal">
+        <div class="pane-title term-bar">
+          <div id="tabs" class="tabs" role="tablist"></div>
+          <button id="new-tab" title="New terminal (Ctrl+Shift+T)">+</button>
+          <span class="hint">jsh — try <code>ls</code>, <code>npm i</code>, <code>node</code>, <code>cmd &amp;</code></span>
+        </div>
+        <div id="term"></div>
+      </section>
+    </main>
+    <script type="module" src="demo.js"></script>
+  </body>
+</html>

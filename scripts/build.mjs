@@ -1,0 +1,76 @@
+// Build OpenWebContainer: wasm (via wasm-pack) + JS bundles (via esbuild) + demo site.
+//   node scripts/build.mjs [--skip-wasm] [--dev]
+import { build } from 'esbuild';
+import { execSync } from 'node:child_process';
+import { cpSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const pkg = path.join(root, 'packages/openwebcontainer');
+const dist = path.join(pkg, 'dist');
+const web = path.join(root, 'dist/web');
+const args = process.argv.slice(2);
+const dev = args.includes('--dev');
+
+if (!args.includes('--skip-wasm')) {
+  console.log('▶ wasm-pack build (owc-wasm)');
+  execSync(`wasm-pack build crates/owc-wasm --target web --out-dir ../../packages/openwebcontainer/wasm ${dev ? '--dev' : '--release'} --no-pack`, { cwd: root, stdio: 'inherit' });
+}
+
+rmSync(dist, { recursive: true, force: true });
+mkdirSync(dist, { recursive: true });
+
+const common = {
+  bundle: true,
+  platform: 'browser',
+  target: 'es2022',
+  sourcemap: dev ? 'inline' : false,
+  minify: !dev,
+  keepNames: true,
+  legalComments: 'none',
+  logLevel: 'warning',
+  define: { global: 'globalThis' },
+};
+
+const nodeShims = {
+  name: 'owc-node-shims',
+  setup(b) {
+    const map = { events: 'src/node/events.js', 'process/': 'src/runtime/process-core.js', process: 'src/runtime/process-core.js' };
+    b.onResolve({ filter: /^(events|process\/?)$/ }, (a) => ({ path: path.join(pkg, map[a.path]) }));
+  },
+};
+
+console.log('▶ esbuild: openwebcontainer.js (API), owc-runtime.js (process worker), owc-sw.js (service worker)');
+await Promise.all([
+  build({ ...common, entryPoints: [path.join(pkg, 'src/index.js')], format: 'esm', outfile: path.join(dist, 'openwebcontainer.js') }),
+  build({ ...common, entryPoints: [path.join(pkg, 'src/runtime/worker.js')], format: 'esm', outfile: path.join(dist, 'owc-runtime.js'), plugins: [nodeShims], minify: false }),
+  build({ ...common, keepNames: false, entryPoints: [path.join(pkg, 'src/sw.js')], format: 'iife', outfile: path.join(dist, 'owc-sw.js') }),
+]);
+cpSync(path.join(pkg, 'wasm/owc_wasm_bg.wasm'), path.join(dist, 'owc_wasm_bg.wasm'));
+cpSync(path.join(pkg, 'src/index.d.ts'), path.join(dist, 'index.d.ts'));
+
+console.log('▶ demo site → dist/web');
+rmSync(web, { recursive: true, force: true });
+mkdirSync(web, { recursive: true });
+cpSync(dist, web, { recursive: true });
+await build({ ...common, entryPoints: [path.join(root, 'examples/demo/main.js')], format: 'esm', outfile: path.join(web, 'demo.js'), external: ['./openwebcontainer.js'], loader: { '.css': 'css' } });
+for (const f of ['index.html', 'style.css', 'favicon.svg']) {
+  if (existsSync(path.join(root, 'examples/demo', f))) cpSync(path.join(root, 'examples/demo', f), path.join(web, f));
+}
+cpSync(path.join(root, 'node_modules/@xterm/xterm/css/xterm.css'), path.join(web, 'xterm.css'));
+if (existsSync(path.join(root, 'tests/e2e/fixtures'))) cpSync(path.join(root, 'tests/e2e/fixtures'), path.join(web, 'test'), { recursive: true });
+writeFileSync(
+  path.join(web, '_headers'),
+  `/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+  Cross-Origin-Resource-Policy: same-origin
+
+/owc-sw.js
+  Service-Worker-Allowed: /
+  Cache-Control: no-cache
+`,
+);
+const sizes = ['openwebcontainer.js', 'owc-runtime.js', 'owc-sw.js', 'owc_wasm_bg.wasm'].map((f) => `${f} ${(readFileSync(path.join(dist, f)).length / 1024).toFixed(0)} KiB`);
+console.log('✔ built:', sizes.join(', '));

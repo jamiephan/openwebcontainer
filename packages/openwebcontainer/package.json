@@ -1,0 +1,21 @@
+{
+  "name": "openwebcontainer",
+  "version": "0.1.0",
+  "description": "Open-source in-browser Node.js runtime (WebContainer-compatible API), Rust + WebAssembly",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/index.js",
+  "module": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist"],
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "buffer": "^6.0.3",
+    "events": "^3.3.0",
+    "readable-stream": "^4.7.0",
+    "string_decoder": "^1.3.0"
+  }
+}

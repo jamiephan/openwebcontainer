@@ -1,0 +1,8 @@
+[package]
+name = "owc-jsmod"
+description = "JavaScript module lexer for OpenWebContainer: ESM specifier rewriting and CommonJS export detection"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

@@ -1,0 +1,33 @@
+[package]
+name = "owc-proxy"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "OpenWebContainer edge proxy: CORS HTTP proxy, npm registry mirror and TCP-over-WebSocket relay (Cloudflare Worker)"
+publish = false
+
+# Standalone project: the repository root workspace excludes this crate.
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+url = "2.5"
+serde_json = "1"
+
+# Runtime-only dependencies. Gated on wasm32 so `cargo test` on the host only
+# compiles the pure logic in src/logic.rs.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+worker = "0.9"
+wasm-bindgen = "0.2.130"
+wasm-bindgen-futures = "0.4"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+tokio = { version = "1", default-features = false, features = ["io-util"] }
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["BinaryType", "Blob", "Headers", "MessageEvent", "Request", "RequestInit", "RequestRedirect", "Response", "WebSocket", "WorkerGlobalScope"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1

@@ -1,0 +1,61 @@
+// node:tls — client TLS connections are terminated by the proxy relay (Cloudflare's
+// `connect()` with secureTransport), so the socket the program sees is already decrypted.
+import net from './net.js';
+
+export class TLSSocket extends net.Socket {
+  constructor(socket, opts = {}) {
+    super(opts);
+    this.encrypted = true;
+    this.authorized = true;
+    this.authorizationError = null;
+    this.alpnProtocol = false;
+  }
+  getPeerCertificate() {
+    return {};
+  }
+  getCipher() {
+    return { name: 'TLS_AES_128_GCM_SHA256', standardName: 'TLS_AES_128_GCM_SHA256', version: 'TLSv1.3' };
+  }
+  getProtocol() {
+    return 'TLSv1.3';
+  }
+  getSession() {
+    return undefined;
+  }
+  setServername() {}
+}
+
+export function connect(...args) {
+  let opts = {};
+  let cb;
+  if (typeof args[args.length - 1] === 'function') cb = args.pop();
+  if (typeof args[0] === 'object') opts = args[0];
+  else opts = { port: args[0], host: typeof args[1] === 'string' ? args[1] : undefined, ...(typeof args[1] === 'object' ? args[1] : args[2] || {}) };
+  const s = new TLSSocket(null, opts);
+  if (cb) s.once('secureConnect', cb);
+  s.connect({ ...opts, host: opts.host || opts.servername || 'localhost', _tls: true });
+  // Local (virtual) connections have no TLS layer; emit secureConnect for compatibility.
+  s.once('connect', () => {
+    if (net.Socket.prototype.connect && !s._ws) s.emit('secureConnect');
+  });
+  return s;
+}
+
+export class Server extends net.Server {}
+export function createServer(opts, listener) {
+  return new Server(opts, listener);
+}
+export function createSecureContext(opts) {
+  return { context: {}, options: opts };
+}
+export const checkServerIdentity = () => undefined;
+export const DEFAULT_ECDH_CURVE = 'auto';
+export const DEFAULT_MIN_VERSION = 'TLSv1.2';
+export const DEFAULT_MAX_VERSION = 'TLSv1.3';
+export const rootCertificates = [];
+export function getCiphers() {
+  return ['tls_aes_128_gcm_sha256', 'tls_aes_256_gcm_sha384', 'tls_chacha20_poly1305_sha256'];
+}
+
+const tls = { TLSSocket, connect, Server, createServer, createSecureContext, checkServerIdentity, DEFAULT_ECDH_CURVE, DEFAULT_MIN_VERSION, DEFAULT_MAX_VERSION, rootCertificates, getCiphers };
+export default tls;
