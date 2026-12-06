@@ -1,6 +1,7 @@
 // Node-style timers (Timeout / Immediate objects with ref/unref) that participate in
 // event-loop liveness tracking.
 import { ref, unref, macrotask } from './rt.js';
+import { bindFrame } from './async-context.js';
 
 const nativeSetTimeout = globalThis.setTimeout.bind(globalThis);
 const nativeClearTimeout = globalThis.clearTimeout.bind(globalThis);
@@ -134,17 +135,18 @@ function checkCb(cb) {
   }
 }
 
+// Callbacks run in the AsyncLocalStorage context that was current when they were scheduled.
 export function setTimeout(cb, ms, ...args) {
   checkCb(cb);
-  return new Timeout(cb, ms, args, false);
+  return new Timeout(bindFrame(cb), ms, args, false);
 }
 export function setInterval(cb, ms, ...args) {
   checkCb(cb);
-  return new Timeout(cb, ms, args, true);
+  return new Timeout(bindFrame(cb), ms, args, true);
 }
 export function setImmediate(cb, ...args) {
   checkCb(cb);
-  return new Immediate(cb, args);
+  return new Immediate(bindFrame(cb), args);
 }
 export function clearTimeout(t) {
   if (t == null) return;

@@ -1,0 +1,8 @@
+address is path true
+exists true
+second listen EADDRINUSE
+client got echo:hi
+remoteAddress undefined
+missing ENOENT
+exists after close false
+http over unix /x

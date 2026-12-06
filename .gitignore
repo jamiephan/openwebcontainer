@@ -4,3 +4,4 @@ dist/
 packages/openwebcontainer/wasm/
 .wrangler/
 *.log
+.claude/

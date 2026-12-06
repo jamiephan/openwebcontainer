@@ -34,7 +34,7 @@ pub type Pid = u32;
 pub type Env = BTreeMap<String, String>;
 pub type NativeMain = fn(Ctx) -> LocalBoxFuture<'static, i32>;
 
-pub const NODE_VERSION: &str = "v20.18.0";
+pub const NODE_VERSION: &str = "v22.22.0";
 pub const NPM_VERSION: &str = "10.8.2";
 pub const BUILTIN_MARKER: &str = "#!/usr/bin/env -S owc-builtin ";
 
@@ -106,6 +106,8 @@ pub struct Process {
     pub child_stdin: HashMap<Pid, Rc<OpenFile>>,
     /// For API-spawned processes without a terminal: the write end of their stdin.
     pub api_stdin: Option<Rc<OpenFile>>,
+    /// Parent of an IPC channel (`child_process.fork` / `stdio: [..., "ipc"]`), while connected.
+    pub ipc_parent: Option<Pid>,
     pub started: f64,
 }
 
@@ -243,6 +245,9 @@ impl Kernel {
         env.insert("PWD".into(), workdir.clone());
         env.insert("TMPDIR".into(), "/tmp".into());
         env.insert("HOSTNAME".into(), "openwebcontainer".into());
+        // worker_threads.Worker is not available yet: make esbuild use its synchronous
+        // child-process path for transformSync/buildSync (used by tsx and other loaders).
+        env.insert("ESBUILD_WORKER_THREADS".into(), "0".into());
         let k = Kernel(Rc::new(KernelInner {
             host,
             vfs: RefCell::new(vfs),
@@ -546,6 +551,8 @@ impl Kernel {
             tasks: Vec::new(),
             child_stdin: HashMap::new(),
             api_stdin: None,
+            // Node signals an IPC channel to the child with NODE_CHANNEL_FD.
+            ipc_parent: if env.contains_key("NODE_CHANNEL_FD") { Some(opts.ppid) } else { None },
             started: self.0.host.now(),
         };
         self.0.procs.borrow_mut().insert(pid, proc);
@@ -644,6 +651,21 @@ impl Kernel {
             if p.ppid == pid {
                 p.ppid = 1;
             }
+        }
+        // Close IPC channels whose parent just exited: the children see `disconnect`.
+        let ipc_children: Vec<Pid> = self
+            .0
+            .procs
+            .borrow_mut()
+            .values_mut()
+            .filter(|p| p.ipc_parent == Some(pid))
+            .map(|p| {
+                p.ipc_parent = None;
+                p.pid
+            })
+            .collect();
+        for c in ipc_children {
+            self.0.host.post(c, json!({ "t": "ipcDisconnect" }), None);
         }
         let exit = proc.exit.clone();
         {

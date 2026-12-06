@@ -2,9 +2,10 @@
 // polyfills (readable-stream imports `process/`) can alias to it without cycles;
 // stdio streams are attached later by stdio.js.
 import EventEmitter from '../node/events.js';
+import { bindFrame } from './async-context.js';
 import { rt, sys, sysRaw, msg, ref, unref } from './rt.js';
 
-const NODE_VERSION = 'v20.18.0';
+const NODE_VERSION = 'v22.22.0';
 // Captured at load: programs may replace globalThis.performance (Go's wasm_exec does, with a
 // shim built on process.hrtime), so internals must never call the global one.
 const perf = globalThis.performance;
@@ -57,18 +58,31 @@ Object.assign(process, {
   version: NODE_VERSION,
   versions: {
     node: NODE_VERSION.slice(1),
-    v8: '11.3.244.8-node.23',
-    uv: '1.48.0',
-    zlib: '1.3.0.1-motley',
-    modules: '115',
-    openssl: '3.0.15+quic',
-    napi: '9',
-    unicode: '15.1',
+    // Matches Node 22.22.0 (the version emulated; parity tests run against it).
+    v8: '12.4.254.21-node.33',
+    uv: '1.51.0',
+    zlib: '1.3.1-470d3a2',
+    brotli: '1.1.0',
+    ares: '1.34.6',
+    modules: '127',
+    nghttp2: '1.64.0',
+    napi: '10',
+    llhttp: '9.3.0',
+    openssl: '3.5.4',
+    cldr: '47.0',
+    icu: '77.1',
+    tz: '2025b',
+    unicode: '16.0',
+    acorn: '8.15.0',
+    undici: '6.23.0',
     owc: '0.1.0', // x-release-please-version
+    // Feature-detection key used by packages (e.g. Next.js SWC) to choose their WebAssembly
+    // builds over native binaries in in-browser Node runtimes.
+    webcontainer: '0.1.0', // x-release-please-version
   },
   arch: 'x64',
   platform: 'linux',
-  release: { name: 'node', lts: 'Iron', sourceUrl: '', headersUrl: '' },
+  release: { name: 'node', lts: 'Jod', sourceUrl: '', headersUrl: '' },
   argv: ['/usr/local/bin/node'],
   argv0: 'node',
   execArgv: [],
@@ -78,7 +92,7 @@ Object.assign(process, {
   ppid: 0,
   exitCode: undefined,
   config: { target_defaults: {}, variables: { node_shared: false, v8_enable_i18n_support: 1 } },
-  features: { inspector: false, debug: false, uv: true, ipv6: true, tls_alpn: true, tls_sni: true, tls_ocsp: true, tls: true, cached_builtins: true, typescript: false },
+  features: { inspector: false, debug: false, uv: true, ipv6: true, tls_alpn: true, tls_sni: true, tls_ocsp: true, tls: true, cached_builtins: true, require_module: true, typescript: false },
   allowedNodeEnvironmentFlags: new Set(),
   debugPort: 9229,
   connected: false,
@@ -94,7 +108,7 @@ Object.assign(process, {
       e.code = 'ERR_INVALID_ARG_TYPE';
       throw e;
     }
-    tickQueue.push([fn, args]);
+    tickQueue.push([bindFrame(fn), args]);
     if (!tickScheduled) {
       tickScheduled = true;
       queueMicrotask(runTicks);

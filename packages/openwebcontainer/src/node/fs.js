@@ -626,116 +626,107 @@ export function write(fd, buffer, ...rest) {
 // Streams
 // ---------------------------------------------------------------------------
 
-export class ReadStream extends Readable {
-  constructor(path, opts = {}) {
-    if (typeof opts === 'string') opts = { encoding: opts };
-    super({ highWaterMark: opts.highWaterMark || 65536, encoding: opts.encoding, signal: opts.signal, emitClose: opts.emitClose !== false, autoDestroy: opts.autoClose !== false });
-    this.path = path == null ? undefined : toPath(path);
-    this.fd = opts.fd ?? null;
-    this.flags = opts.flags || 'r';
-    this.mode = opts.mode;
-    this.start = opts.start;
-    this.end = opts.end ?? Infinity;
-    this.pos = this.start;
-    this.bytesRead = 0;
-    this.pending = true;
-    if (this.fd === null) {
-      try {
-        this.fd = openSync(this.path, this.flags, this.mode);
-        process.nextTick(() => {
-          this.pending = false;
-          this.emit('open', this.fd);
-          this.emit('ready');
-        });
-      } catch (e) {
-        process.nextTick(() => this.destroy(e));
-      }
-    }
+// ReadStream / WriteStream are ES5-style constructors like Node's: libraries such as graceful-fs
+// (used by webpack) subclass them with `fs.WriteStream.apply(this, arguments)` and call them without `new`.
+function openStream(stream) {
+  if (stream.fd !== null) return;
+  try {
+    stream.fd = openSync(stream.path, stream.flags, stream.mode);
+    process.nextTick(() => {
+      stream.pending = false;
+      stream.emit('open', stream.fd);
+      stream.emit('ready');
+    });
+  } catch (e) {
+    process.nextTick(() => stream.destroy(e));
   }
-  _read(n) {
-    if (this.fd === null || this.destroyed) return;
-    let toRead = n;
-    if (this.end !== Infinity) {
-      const posNow = this.pos ?? this.bytesRead + (this.start || 0);
-      toRead = Math.min(n, this.end - posNow + 1);
-      if (toRead <= 0) return this.push(null);
-    }
+}
+function destroyStream(err, cb) {
+  if (this.fd !== null && this.fd > 2) {
     try {
-      const { bin } = sysRaw('read', { fd: this.fd, len: toRead, pos: typeof this.pos === 'number' ? this.pos : -1 });
-      if (typeof this.pos === 'number') this.pos += bin.length;
-      this.bytesRead += bin.length;
-      macrotask(() => {
-        if (this.destroyed) return;
-        this.push(bin.length ? Buffer.from(bin) : null);
-      });
-    } catch (e) {
-      this.destroy(e);
-    }
+      closeSync(this.fd);
+    } catch {}
+    this.fd = null;
   }
-  _destroy(err, cb) {
-    if (this.fd !== null && this.fd > 2) {
-      try {
-        closeSync(this.fd);
-      } catch {}
-      this.fd = null;
-    }
-    cb(err);
-  }
-  close(cb) {
-    this.destroy();
-    if (cb) this.once('close', cb);
-  }
+  cb(err);
 }
 
-export class WriteStream extends Writable {
-  constructor(path, opts = {}) {
-    if (typeof opts === 'string') opts = { encoding: opts };
-    super({ highWaterMark: opts.highWaterMark, decodeStrings: true, emitClose: opts.emitClose !== false, autoDestroy: opts.autoClose !== false });
-    this.path = path == null ? undefined : toPath(path);
-    this.fd = opts.fd ?? null;
-    this.flags = opts.flags || 'w';
-    this.mode = opts.mode;
-    this.start = opts.start;
-    this.pos = this.start;
-    this.bytesWritten = 0;
-    this.pending = true;
-    if (this.fd === null) {
-      try {
-        this.fd = openSync(this.path, this.flags, this.mode);
-        process.nextTick(() => {
-          this.pending = false;
-          this.emit('open', this.fd);
-          this.emit('ready');
-        });
-      } catch (e) {
-        process.nextTick(() => this.destroy(e));
-      }
-    }
-  }
-  _write(chunk, enc, cb) {
-    try {
-      const n = writeSync(this.fd, chunk, 0, chunk.length, typeof this.pos === 'number' ? this.pos : null);
-      if (typeof this.pos === 'number') this.pos += n;
-      this.bytesWritten += n;
-      cb();
-    } catch (e) {
-      cb(e);
-    }
-  }
-  _destroy(err, cb) {
-    if (this.fd !== null && this.fd > 2) {
-      try {
-        closeSync(this.fd);
-      } catch {}
-      this.fd = null;
-    }
-    cb(err);
-  }
-  close(cb) {
-    if (cb) this.once('close', cb);
-    this.end();
-  }
+export function ReadStream(path, opts) {
+  if (!(this instanceof ReadStream)) return new ReadStream(path, opts);
+  if (typeof opts === 'string') opts = { encoding: opts };
+  opts = opts || {};
+  Readable.call(this, { highWaterMark: opts.highWaterMark || 65536, encoding: opts.encoding, signal: opts.signal, emitClose: opts.emitClose !== false, autoDestroy: opts.autoClose !== false });
+  this.path = path == null ? undefined : toPath(path);
+  this.fd = opts.fd ?? null;
+  this.flags = opts.flags || 'r';
+  this.mode = opts.mode;
+  this.start = opts.start;
+  this.end = opts.end ?? Infinity;
+  this.pos = this.start;
+  this.bytesRead = 0;
+  this.pending = true;
+  openStream(this);
 }
+Object.setPrototypeOf(ReadStream.prototype, Readable.prototype);
+Object.setPrototypeOf(ReadStream, Readable);
+ReadStream.prototype._read = function (n) {
+  if (this.fd === null || this.destroyed) return;
+  let toRead = n;
+  if (this.end !== Infinity) {
+    const posNow = this.pos ?? this.bytesRead + (this.start || 0);
+    toRead = Math.min(n, this.end - posNow + 1);
+    if (toRead <= 0) return this.push(null);
+  }
+  try {
+    const { bin } = sysRaw('read', { fd: this.fd, len: toRead, pos: typeof this.pos === 'number' ? this.pos : -1 });
+    if (typeof this.pos === 'number') this.pos += bin.length;
+    this.bytesRead += bin.length;
+    macrotask(() => {
+      if (this.destroyed) return;
+      this.push(bin.length ? Buffer.from(bin) : null);
+    });
+  } catch (e) {
+    this.destroy(e);
+  }
+};
+ReadStream.prototype._destroy = destroyStream;
+ReadStream.prototype.close = function (cb) {
+  this.destroy();
+  if (cb) this.once('close', cb);
+};
+
+export function WriteStream(path, opts) {
+  if (!(this instanceof WriteStream)) return new WriteStream(path, opts);
+  if (typeof opts === 'string') opts = { encoding: opts };
+  opts = opts || {};
+  Writable.call(this, { highWaterMark: opts.highWaterMark, decodeStrings: true, emitClose: opts.emitClose !== false, autoDestroy: opts.autoClose !== false });
+  this.path = path == null ? undefined : toPath(path);
+  this.fd = opts.fd ?? null;
+  this.flags = opts.flags || 'w';
+  this.mode = opts.mode;
+  this.start = opts.start;
+  this.pos = this.start;
+  this.bytesWritten = 0;
+  this.pending = true;
+  openStream(this);
+}
+Object.setPrototypeOf(WriteStream.prototype, Writable.prototype);
+Object.setPrototypeOf(WriteStream, Writable);
+WriteStream.prototype._write = function (chunk, enc, cb) {
+  try {
+    const n = writeSync(this.fd, chunk, 0, chunk.length, typeof this.pos === 'number' ? this.pos : null);
+    if (typeof this.pos === 'number') this.pos += n;
+    this.bytesWritten += n;
+    cb();
+  } catch (e) {
+    cb(e);
+  }
+};
+WriteStream.prototype._destroy = destroyStream;
+WriteStream.prototype.close = function (cb) {
+  if (cb) this.once('close', cb);
+  this.end();
+};
 
 export function createReadStream(path, opts) {
   return new ReadStream(path, opts);

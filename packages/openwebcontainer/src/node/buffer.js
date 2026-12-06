@@ -32,6 +32,25 @@ B.byteLength = function (s, enc) {
   if (typeof s === 'string' && typeof enc === 'string' && enc.toLowerCase() === 'base64url') return origByteLength(urlToB64(s), 'base64');
   return origByteLength.apply(B, arguments);
 };
+// indexOf / lastIndexOf / includes: like Node, accept any Uint8Array as the needle, and an empty
+// needle matches at the (clamped) offset instead of returning -1.
+for (const name of ['indexOf', 'lastIndexOf']) {
+  const orig = B.prototype[name];
+  B.prototype[name] = function (val, byteOffset, encoding) {
+    if (val instanceof Uint8Array && !B.isBuffer(val)) val = B.from(val.buffer, val.byteOffset, val.byteLength);
+    if ((typeof val === 'string' || val instanceof Uint8Array) && (typeof val === 'string' ? B.byteLength(val, typeof byteOffset === 'string' ? byteOffset : encoding) : val.length) === 0) {
+      if (typeof byteOffset === 'string' || byteOffset === undefined || byteOffset === null || Number.isNaN(+byteOffset)) byteOffset = name === 'indexOf' ? 0 : this.length;
+      let off = Math.trunc(+byteOffset);
+      if (off < 0) off = Math.max(0, this.length + off);
+      return Math.min(off, this.length);
+    }
+    return orig.call(this, val, byteOffset, encoding);
+  };
+}
+B.prototype.includes = function (val, byteOffset, encoding) {
+  return this.indexOf(val, byteOffset, encoding) !== -1;
+};
+
 const origWrite = B.prototype.write;
 B.prototype.write = function (string, offset, length, encoding) {
   for (const [i, a] of [offset, length, encoding].entries()) {

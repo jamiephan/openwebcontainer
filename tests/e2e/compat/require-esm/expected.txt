@@ -1,0 +1,14 @@
+a keys [ '__esModule', 'counter', 'default', 'inc', 'x' ] esModule true tag [object Module] default() hi
+live counter 2
+inspect [Module: null prototype] {
+  __esModule: true,
+  counter: 2,
+  default: [Function: hello],
+  inc: [Function: inc],
+  x: 1
+}
+b 42
+c keys [ 'onlyNamed' ] esModule undefined has false
+tla ERR_REQUIRE_ASYNC_MODULE
+same true cache true
+features true

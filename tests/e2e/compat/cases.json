@@ -1,0 +1,12 @@
+[
+  { "name": "child_process.fork IPC", "dir": "ipc", "cmd": "node parent.js" },
+  { "name": "require(esm) basics", "dir": "require-esm", "cmd": "node main.cjs" },
+  { "name": "require(esm) live bindings, cycles, re-exports", "dir": "require-esm", "cmd": "node main2.cjs", "expected": "expected2.txt" },
+  { "name": "AsyncLocalStorage across await/timers/promises", "dir": "async-local-storage", "cmd": "node als.js", "sort": true },
+  { "name": "unix domain sockets (net + http socketPath)", "dir": "unix-sockets", "cmd": "node unix.js" },
+  { "name": "NODE_OPTIONS --require/--import", "dir": "node-options", "cmd": "NODE_OPTIONS='--require ./pre.js --import ./pre.mjs' node -r ./pre.js main.js" },
+  { "name": "zlib internals used by minizlib/tar", "dir": "zlib-internals", "cmd": "node mz.js" },
+  { "name": "Buffer indexOf/includes semantics", "dir": "buffer-search", "cmd": "node buf.js" },
+  { "name": "http header objects and ES5 fs streams", "dir": "http-headers-fs-streams", "cmd": "node hdr.js" },
+  { "name": "fs.watch events", "dir": "fs-watch", "cmd": "node watch.js" }
+]

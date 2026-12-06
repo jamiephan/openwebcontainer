@@ -1,0 +1,6 @@
+dir:change:new.js
+dir:change:page.js
+dir:rename:new.js
+dir:rename:renamed.js
+file:change:page.js
+mtime changed true

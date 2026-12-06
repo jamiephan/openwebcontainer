@@ -3,6 +3,7 @@
 //  - asynchronous messages to the kernel
 //  - dispatch of kernel -> process messages
 //  - event-loop liveness tracking (a worker never "exits" by itself, Node does when idle)
+import { enterRootFrame } from './async-context.js';
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -106,7 +107,10 @@ export function on(type, fn) {
 
 export function dispatch(m, bin) {
   const h = rt.handlers.get(m.t);
-  if (h) h(m, bin);
+  if (!h) return;
+  // Events from the kernel (I/O, sockets, child processes) start in the root async context.
+  enterRootFrame();
+  h(m, bin);
 }
 
 // ---------------------------------------------------------------------------
@@ -147,11 +151,30 @@ export function scheduleExitCheck() {
 }
 
 /** Keep the process alive while `promise` is pending. */
+/**
+ * Keep the event loop alive until `promise` settles. Returns a derived promise (not the original):
+ * attaching our own rejection handler to the original would mark a rejection as handled and hide
+ * it from the unhandled-rejection reporting (e.g. an import() whose module throws).
+ */
 export function track(promise) {
   ref();
-  const done = () => unref();
-  promise.then(done, done);
-  return promise;
+  let released = false;
+  const done = () => {
+    if (!released) {
+      released = true;
+      unref();
+    }
+  };
+  return promise.then(
+    (v) => {
+      done();
+      return v;
+    },
+    (e) => {
+      done();
+      throw e;
+    },
+  );
 }
 
 export { encode, decode, enc as textEncoder, dec as textDecoder };

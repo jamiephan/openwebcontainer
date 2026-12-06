@@ -22,6 +22,25 @@ on('childExit', (m) => {
   const c = children.get(m.pid);
   if (c) c._onExit(m.code, m.signal);
 });
+// IPC (fork / stdio 'ipc'): JSON text, Node's default 'json' serialization.
+const utf8 = new TextDecoder();
+on('childIpc', (m, bin) => {
+  const c = children.get(m.pid);
+  if (!c || !c.connected) return;
+  let value;
+  try {
+    value = JSON.parse(utf8.decode(bin));
+  } catch {
+    return;
+  }
+  c.emit('message', value, undefined);
+});
+on('childIpcDisconnect', (m) => children.get(m.pid)?._ipcClosed());
+
+/** Index of the 'ipc' entry in an stdio array, or -1. */
+function ipcIndex(stdio) {
+  return Array.isArray(stdio) ? stdio.indexOf('ipc') : -1;
+}
 
 function normalizeStdio(stdio) {
   if (stdio === undefined || stdio === null) return ['pipe', 'pipe', 'pipe'];
@@ -96,9 +115,16 @@ export class ChildProcess extends EventEmitter {
     this.spawnfile = argv[0];
     this.spawnargs = argv;
     const stdio = normalizeStdio(opts.stdio);
+    const ipc = ipcIndex(opts.stdio);
+    const env = envFor(opts);
+    if (ipc >= 0) {
+      // How Node tells the child it has an IPC channel (the kernel keys off this too).
+      env.NODE_CHANNEL_FD = String(ipc);
+      env.NODE_CHANNEL_SERIALIZATION_MODE = 'json';
+    }
     let r;
     try {
-      r = sys('spawn', { argv, cwd: cwdFor(opts), env: envFor(opts), stdio, detached: !!opts.detached });
+      r = sys('spawn', { argv, cwd: cwdFor(opts), env, stdio, detached: !!opts.detached });
     } catch (e) {
       const err = spawnError(e, file, args);
       process.nextTick(() => {
@@ -110,6 +136,15 @@ export class ChildProcess extends EventEmitter {
     }
     this.pid = r.pid;
     children.set(this.pid, this);
+    if (ipc >= 0) {
+      this.connected = true;
+      const self = this;
+      this.channel = {
+        ref: () => self.ref(),
+        unref: () => self.unref(),
+        hasRef: () => self._refd,
+      };
+    }
     this._refd = true;
     ref();
     this._makeStreams(stdio, false);
@@ -164,9 +199,16 @@ export class ChildProcess extends EventEmitter {
     this._openStreams--;
     this._maybeClose();
   }
+  _ipcClosed() {
+    if (!this.connected) return;
+    this.connected = false;
+    this.channel = undefined;
+    process.nextTick(() => this.emit('disconnect'));
+  }
   _onExit(code, signal) {
     this.exitCode = code;
     this.signalCode = signal ?? null;
+    this._ipcClosed();
     children.delete(this.pid);
     this.emit('exit', code, this.signalCode);
     // flush stdout/stderr 'end' before 'close'
@@ -207,14 +249,35 @@ export class ChildProcess extends EventEmitter {
       unref();
     }
   }
-  send(_msg, _handle, _opts, cb) {
-    if (typeof _handle === 'function') cb = _handle;
-    const e = new Error('IPC channels are not supported in OpenWebContainer');
-    e.code = 'ERR_IPC_CHANNEL_CLOSED';
-    if (cb) process.nextTick(cb, e);
-    return false;
+  send(message, handle, options, cb) {
+    if (typeof handle === 'function') [cb, handle] = [handle, undefined];
+    else if (typeof options === 'function') [cb, options] = [options, undefined];
+    if (message === undefined) {
+      const e = new TypeError('The "message" argument must be specified');
+      e.code = 'ERR_MISSING_ARGS';
+      throw e;
+    }
+    if (!this.connected) {
+      const e = new Error('Channel closed');
+      e.code = 'ERR_IPC_CHANNEL_CLOSED';
+      if (cb) process.nextTick(cb, e);
+      else process.nextTick(() => this.emit('error', e));
+      return false;
+    }
+    // Passing sockets/servers (handles) between processes is not supported; the message still goes.
+    msg('ipcSend', { pid: this.pid }, new TextEncoder().encode(JSON.stringify(message)));
+    if (cb) process.nextTick(cb, null);
+    return true;
   }
-  disconnect() {}
+  disconnect() {
+    if (!this.connected) {
+      const e = new Error('IPC channel is already disconnected');
+      e.code = 'ERR_IPC_DISCONNECTED';
+      throw e;
+    }
+    msg('ipcDisconnect', { pid: this.pid });
+    this._ipcClosed();
+  }
   [Symbol.dispose]() {
     this.kill();
   }
@@ -235,8 +298,14 @@ export function spawn(file, args, opts) {
 
 export function fork(modulePath, args, opts) {
   [modulePath, args, opts] = parseSpawnArgs(String(modulePath instanceof URL ? modulePath.pathname : modulePath), args, opts);
-  const execArgv = opts.execArgv || [];
-  const stdio = opts.silent ? ['pipe', 'pipe', 'pipe'] : opts.stdio || 'inherit';
+  const execArgv = opts.execArgv || process.execArgv;
+  let stdio = opts.stdio || (opts.silent ? ['pipe', 'pipe', 'pipe', 'ipc'] : ['inherit', 'inherit', 'inherit', 'ipc']);
+  if (typeof stdio === 'string') stdio = [stdio, stdio, stdio, 'ipc'];
+  if (!stdio.includes('ipc')) {
+    const e = new Error('Forked processes must have an IPC channel, missing value \'ipc\' in options.stdio');
+    e.code = 'ERR_CHILD_PROCESS_IPC_REQUIRED';
+    throw e;
+  }
   return spawn(opts.execPath || 'node', [...execArgv, modulePath, ...args], { ...opts, stdio });
 }
 

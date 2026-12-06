@@ -5,6 +5,8 @@ import * as wasm from '../../wasm/owc_wasm.js';
 import { rt, setupChannel, dispatch, sys, sysRaw, scheduleExitCheck, track, textDecoder, post } from './rt.js';
 import process, { configureProcess, setArgv, cleanStack, NODE_VERSION } from './process-core.js';
 import { setupStdio } from './stdio.js';
+import { installIpc } from './ipc.js';
+import { installAsyncContext } from './async-context.js';
 import * as timers from './timers.js';
 import Module, { installEsmBridge, runMainCjs, runMainEsm, evalCjs } from './loader.js';
 import { builtinExportNames, getBuiltin } from './builtins.js';
@@ -12,7 +14,7 @@ import { Buffer } from '../node/buffer.js';
 import util from '../node/util.js';
 import { Console } from '../node/misc.js';
 import http, { externalFetch } from '../node/http.js';
-import { isLocalHost } from '../node/net.js';
+import { isLocalHost, isHostService } from '../node/net.js';
 
 const nativeAddEventListener = globalThis.addEventListener.bind(globalThis);
 
@@ -107,7 +109,8 @@ function installGlobals() {
 async function owcFetch(input, init) {
   const req = new Request(input, init);
   const url = new URL(req.url);
-  if (isLocalHost(url.hostname) && (url.protocol === 'http:' || url.protocol === 'https:')) return track(virtualFetch(req, init));
+  const service = isHostService(url.protocol, url.hostname, url.port, url.pathname);
+  if (!service && isLocalHost(url.hostname) && (url.protocol === 'http:' || url.protocol === 'https:')) return track(virtualFetch(req, init));
   if (url.origin === rt.config.origin || url.protocol === 'data:' || url.protocol === 'blob:') return track(globalThis.__owc_nativeFetch(req));
   const body = ['GET', 'HEAD'].includes(req.method) ? undefined : await req.arrayBuffer();
   return track(externalFetch(req.url, { method: req.method, headers: req.headers, body, signal: init?.signal, redirect: req.redirect }));
@@ -198,6 +201,32 @@ function loadEnvFile(file) {
 }
 
 const OPTS_WITH_VALUE = new Set(['-e', '--eval', '-p', '--print', '-r', '--require', '--import', '--loader', '--experimental-loader', '--input-type', '-C', '--conditions', '--env-file', '--title', '--stack-size', '--max-old-space-size', '--inspect-port', '--watch-path', '--test-reporter', '--test-name-pattern', '--redirect-warnings', '--experimental-default-type']);
+
+/** Split NODE_OPTIONS like Node: whitespace-separated, double quotes group, backslash escapes. */
+function splitNodeOptions(str) {
+  const out = [];
+  let cur = '';
+  let quoted = false;
+  let has = false;
+  for (let i = 0; i < str.length; i++) {
+    const c = str[i];
+    if (c === '\\' && quoted && i + 1 < str.length) {
+      cur += str[++i];
+    } else if (c === '"') {
+      quoted = !quoted;
+      has = true;
+    } else if (!quoted && /\s/.test(c)) {
+      if (has || cur) out.push(cur);
+      cur = '';
+      has = false;
+    } else {
+      cur += c;
+      has = true;
+    }
+  }
+  if (has || cur) out.push(cur);
+  return out;
+}
 
 function parseArgv(argv) {
   let i = 1;
@@ -361,12 +390,14 @@ function startRepl() {
 }
 
 async function boot(d) {
+  installAsyncContext();
   initSync({ module: d.wasm });
   rt.wasm = wasm;
   rt.init = d.init;
   rt.config = d.config;
   setupChannel(d.sab);
   configureProcess(d.init);
+  installIpc(process);
   setupStdio(d.init);
   installGlobals();
   installErrorHandlers();
@@ -389,6 +420,12 @@ async function boot(d) {
   };
 
   const opts = parseArgv(d.init.argv);
+  // NODE_OPTIONS: applied before the command line's own flags, and not part of process.execArgv.
+  if (process.env.NODE_OPTIONS) {
+    const env = parseArgv(['node', ...splitNodeOptions(process.env.NODE_OPTIONS), '--']);
+    opts.requires.unshift(...env.requires);
+    opts.imports.unshift(...env.imports);
+  }
   if (opts.version) {
     process.stdout.write(NODE_VERSION + '\n');
     return process.exit(0);

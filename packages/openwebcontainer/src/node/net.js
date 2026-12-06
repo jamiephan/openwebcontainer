@@ -9,15 +9,17 @@ import process from '../runtime/process-core.js';
 
 const sockets = new Map(); // kernel socket id -> Socket
 const servers = new Map(); // port -> Server
+const unixServers = new Map(); // socket path -> Server
 
 on('conn', (m) => {
-  const server = servers.get(m.port);
+  const server = m.path !== undefined ? unixServers.get(m.path) : servers.get(m.port);
   if (!server) {
     msg('sockClose', { id: m.id });
     return;
   }
   const s = new Socket({ allowHalfOpen: server.allowHalfOpen });
   s._attachVirtual(m.id, m.port, m.remotePort);
+  if (m.path !== undefined) s._unix(m.path);
   s.server = server;
   server._connections++;
   s.once('close', () => {
@@ -33,6 +35,18 @@ on('sockClose', (m) => sockets.get(m.id)?._onRemoteClose());
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '0.0.0.0', '::', '[::1]', '', 'openwebcontainer', undefined, null]);
 export function isLocalHost(h) {
   return LOCAL_HOSTS.has(h) || (typeof h === 'string' && (h.endsWith('.localhost') || h === rt.init?.hostname));
+}
+
+/**
+ * Requests to the host page's own service endpoints (`<page origin>/__owc/...`: npm mirror, CORS
+ * proxy) always use the real network, even when the page itself is served from localhost.
+ */
+export function isHostService(protocol, host, port, path) {
+  const origin = rt.config?.origin;
+  if (!origin || !String(path || '/').startsWith('/__owc/')) return false;
+  const o = new URL(origin);
+  const def = (p) => (p === 'https:' ? 443 : 80);
+  return o.protocol === protocol && o.hostname === String(host).replace(/^\[|\]$/g, '') && Number(o.port || def(o.protocol)) === Number(port || def(protocol));
 }
 
 export function isIPv4(s) {
@@ -124,6 +138,14 @@ export class Socket extends Duplex {
     this._holdRef();
   }
 
+  _unix(path) {
+    this._unixPath = path;
+    this.remoteAddress = undefined;
+    this.remoteFamily = undefined;
+    this.remotePort = undefined;
+    this.localPort = undefined;
+  }
+
   connect(...args) {
     let opts;
     let cb;
@@ -137,7 +159,20 @@ export class Socket extends Duplex {
     this.connecting = true;
     this._holdRef();
     if (opts.path) {
-      process.nextTick(() => this.destroy(errWithCode(`connect ENOENT ${opts.path}`, 'ENOENT', { errno: -2, syscall: 'connect', address: opts.path })));
+      // Unix domain socket: in-container IPC (tsx watch, language servers, ...).
+      try {
+        const id = sys('connectUnix', { path: String(opts.path) });
+        this._attachVirtual(id, undefined, undefined);
+        this._unix(String(opts.path));
+        process.nextTick(() => {
+          this.emit('connect');
+          this.emit('ready');
+          this._startTimer();
+        });
+      } catch (e) {
+        const code = e.code || 'ENOENT';
+        process.nextTick(() => this.destroy(errWithCode(`connect ${code} ${opts.path}`, code, { errno: code === 'ENOENT' ? -2 : -111, syscall: 'connect', address: opts.path })));
+      }
       return this;
     }
     if (isLocalHost(host)) {
@@ -346,16 +381,28 @@ export class Server extends EventEmitter {
     let port = 0;
     let host;
     const a0 = args[0];
-    if (a0 && typeof a0 === 'object') {
-      if (a0.path) {
-        process.nextTick(() => this.emit('error', errWithCode(`listen EACCES: unix sockets are not supported (${a0.path})`, 'EACCES', { syscall: 'listen' })));
+    const unixPath = a0 && typeof a0 === 'object' ? a0.path : typeof a0 === 'string' && isNaN(Number(a0)) ? a0 : undefined;
+    if (unixPath !== undefined) {
+      if (cb) this.once('listening', cb);
+      try {
+        this._path = sys('listenUnix', { path: String(unixPath) });
+      } catch (e) {
+        const code = e.code || 'EADDRINUSE';
+        process.nextTick(() => this.emit('error', errWithCode(`listen ${code}: ${code === 'EADDRINUSE' ? 'address already in use' : 'no such file or directory'} ${unixPath}`, code, { errno: code === 'EADDRINUSE' ? -98 : -2, syscall: 'listen', address: String(unixPath), port: -1 })));
         return this;
       }
+      this.listening = true;
+      unixServers.set(this._path, this);
+      if (this._ref) {
+        this._refHeld = true;
+        ref();
+      }
+      process.nextTick(() => this.emit('listening'));
+      return this;
+    }
+    if (a0 && typeof a0 === 'object') {
       port = Number(a0.port || 0);
       host = a0.host;
-    } else if (typeof a0 === 'string' && isNaN(Number(a0))) {
-      process.nextTick(() => this.emit('error', errWithCode(`listen EACCES: unix sockets are not supported (${a0})`, 'EACCES', { syscall: 'listen' })));
-      return this;
     } else if (a0 !== undefined && a0 !== null) {
       port = Number(a0);
       if (typeof args[1] === 'string') host = args[1];
@@ -381,6 +428,7 @@ export class Server extends EventEmitter {
 
   address() {
     if (!this.listening) return null;
+    if (this._path !== undefined && this._path !== null) return this._path;
     const h = this._host;
     const v4 = h && isIPv4(h);
     return { address: v4 ? h : '::', family: v4 ? 'IPv4' : 'IPv6', port: this._port };
@@ -392,8 +440,14 @@ export class Server extends EventEmitter {
       return this;
     }
     if (cb) this.once('close', cb);
-    sys('unlisten', { port: this._port });
-    servers.delete(this._port);
+    if (this._path) {
+      sys('unlistenUnix', { path: this._path });
+      unixServers.delete(this._path);
+      this._path = null;
+    } else {
+      sys('unlisten', { port: this._port });
+      servers.delete(this._port);
+    }
     this.listening = false;
     this._closing = true;
     if (this._refHeld) {
