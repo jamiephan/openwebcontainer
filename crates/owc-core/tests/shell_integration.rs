@@ -198,3 +198,41 @@ fn closing_terminal_hangs_up_background_jobs() {
     assert!(!k.is_alive(sh));
     assert!(!k.is_alive(job), "background job survived its terminal: {:?}", k.list_processes());
 }
+
+#[test]
+fn api_kill_stops_the_whole_process_group() {
+    let (mut pool, _host, k) = setup();
+    // `cat` blocks on its stdin pipe, so both stay alive until signalled.
+    let sh = k.api_spawn("sh", vec!["-c".into(), "cat & cat".into()], None, None, None, 13).unwrap();
+    pool.run_until_stalled();
+    let cats: Vec<u32> = k
+        .list_processes()
+        .iter()
+        .filter(|p| p["argv"][0] == "cat")
+        .filter_map(|p| p["pid"].as_u64().map(|x| x as u32))
+        .collect();
+    assert_eq!(cats.len(), 2, "{:?}", k.list_processes());
+    k.signal_tree(sh, "SIGTERM").unwrap();
+    pool.run_until_stalled();
+    assert!(!k.is_alive(sh));
+    for c in cats {
+        assert!(!k.is_alive(c), "child {c} survived: {:?}", k.list_processes());
+    }
+}
+
+#[test]
+fn api_kill_reaches_grandchildren_of_scripts() {
+    let (mut pool, _host, k) = setup();
+    // sh -> sh -> cat: a script running a script (like `sh -c "npm run dev"`).
+    let top = k.api_spawn("sh", vec!["-c".into(), "sh -c cat".into()], None, None, None, 14).unwrap();
+    pool.run_until_stalled();
+    let cat = k
+        .list_processes()
+        .iter()
+        .find(|p| p["argv"][0] == "cat")
+        .and_then(|p| p["pid"].as_u64())
+        .expect("cat should be running") as u32;
+    k.signal_tree(top, "SIGKILL").unwrap();
+    pool.run_until_stalled();
+    assert!(!k.is_alive(cat), "grandchild survived: {:?}", k.list_processes());
+}

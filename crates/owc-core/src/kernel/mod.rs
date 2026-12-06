@@ -758,6 +758,25 @@ impl Kernel {
         Ok(())
     }
 
+    /// Process group of `pid`, if it exists.
+    pub fn pgid_of(&self, pid: Pid) -> Option<Pid> {
+        self.0.procs.borrow().get(&pid).map(|p| p.pgid)
+    }
+
+    /// Signal a process; if it leads a process group (every API-spawned process does), signal the
+    /// whole group so children such as `npm run dev` -> `node vite` stop too. Detached children
+    /// (their own group) are left alone, like a terminal hangup.
+    pub fn signal_tree(&self, pid: Pid, sig: &str) -> SysResult<()> {
+        match self.pgid_of(pid) {
+            Some(pg) if pg == pid => {
+                self.signal_group(pid, sig);
+                Ok(())
+            }
+            Some(_) => self.signal(pid, sig),
+            None => Err(Errno::ESRCH),
+        }
+    }
+
     pub fn signal_group(&self, pgid: Pid, sig: &str) {
         let pids: Vec<Pid> = self.0.procs.borrow().values().filter(|p| p.pgid == pgid).map(|p| p.pid).collect();
         for pid in pids {
