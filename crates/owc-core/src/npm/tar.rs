@@ -54,7 +54,10 @@ fn parse_pax(data: &[u8]) -> Vec<(String, String)> {
         let rec = &data[sp + 1..i + len];
         let rec = rec.strip_suffix(b"\n").unwrap_or(rec);
         if let Some(eq) = rec.iter().position(|&c| c == b'=') {
-            out.push((String::from_utf8_lossy(&rec[..eq]).into_owned(), String::from_utf8_lossy(&rec[eq + 1..]).into_owned()));
+            out.push((
+                String::from_utf8_lossy(&rec[..eq]).into_owned(),
+                String::from_utf8_lossy(&rec[eq + 1..]).into_owned(),
+            ));
         }
         i += len;
     }

@@ -43,10 +43,7 @@ pub(crate) struct EsmScan {
 
 impl EsmScan {
     pub fn live_imports(&self) -> impl Iterator<Item = &ImportRef> {
-        self.imports
-            .iter()
-            .filter(move |(_, d)| d.map_or(true, |i| !self.dyns[i].cancelled))
-            .map(|(r, _)| r)
+        self.imports.iter().filter(move |(_, d)| d.is_none_or(|i| !self.dyns[i].cancelled)).map(|(r, _)| r)
     }
     pub fn live_dyns(&self) -> impl Iterator<Item = &DynImport> {
         self.dyns.iter().filter(|d| !d.cancelled)
@@ -91,8 +88,25 @@ fn is_expr_punct(c: u8) -> bool {
     // ! % & ( * + , - . : ; < = > ? [ ^ { | ~
     matches!(
         c,
-        b'!' | b'%' | b'&' | b'(' | b'*' | b'+' | b',' | b'-' | b'.' | b':' | b';' | b'<' | b'='
-            | b'>' | b'?' | b'[' | b'^' | b'{' | b'|' | b'~'
+        b'!' | b'%'
+            | b'&'
+            | b'('
+            | b'*'
+            | b'+'
+            | b','
+            | b'-'
+            | b'.'
+            | b':'
+            | b';'
+            | b'<'
+            | b'='
+            | b'>'
+            | b'?'
+            | b'['
+            | b'^'
+            | b'{'
+            | b'|'
+            | b'~'
     )
 }
 
@@ -472,8 +486,19 @@ impl<'a> Lexer<'a> {
             Some(b"of") => !self.of_is_keyword(pe),
             Some(w) => !matches!(
                 w,
-                b"in" | b"typeof" | b"instanceof" | b"new" | b"delete" | b"void" | b"await" | b"yield"
-                    | b"return" | b"case" | b"do" | b"else" | b"throw"
+                b"in"
+                    | b"typeof"
+                    | b"instanceof"
+                    | b"new"
+                    | b"delete"
+                    | b"void"
+                    | b"await"
+                    | b"yield"
+                    | b"return"
+                    | b"case"
+                    | b"do"
+                    | b"else"
+                    | b"throw"
             ),
         }
     }
@@ -482,9 +507,9 @@ impl<'a> Lexer<'a> {
         match self.word_ending_at(lt) {
             Some(b"of") => self.of_is_keyword(lt),
             Some(
-                b"return" | b"typeof" | b"instanceof" | b"in" | b"new" | b"delete" | b"void" | b"throw"
-                | b"case" | b"do" | b"else" | b"yield" | b"await" | b"default" | b"extends" | b"debugger"
-                | b"break" | b"continue",
+                b"return" | b"typeof" | b"instanceof" | b"in" | b"new" | b"delete" | b"void" | b"throw" | b"case"
+                | b"do" | b"else" | b"yield" | b"await" | b"default" | b"extends" | b"debugger" | b"break"
+                | b"continue",
             ) => true,
             Some(_) => {
                 // label after `break` / `continue` (must be on the same line)
@@ -545,8 +570,8 @@ impl<'a> Lexer<'a> {
             return true;
         }
         match c {
-            b')' => self.last_popped.map_or(false, |p| self.is_paren_keyword(p.prev)),
-            b'}' => self.last_popped.map_or(false, |p| p.class || self.is_expr_terminator(p.prev)),
+            b')' => self.last_popped.is_some_and(|p| self.is_paren_keyword(p.prev)),
+            b'}' => self.last_popped.is_some_and(|p| p.class || self.is_expr_terminator(p.prev)),
             b'/' => self.last_slash_div,
             _ => self.is_expr_keyword(lt),
         }
@@ -610,10 +635,8 @@ impl<'a> Lexer<'a> {
                                 self.out.dyns[i].cancelled = true;
                                 func = true;
                             }
-                            Kind::Paren => {
-                                if !self.is_control_paren(p.prev) {
-                                    func = true;
-                                }
+                            Kind::Paren if !self.is_control_paren(p.prev) => {
+                                func = true;
                             }
                             _ => {}
                         }
@@ -662,20 +685,20 @@ impl<'a> Lexer<'a> {
             b"class" => {
                 if !self.after_member() {
                     let c = self.s.get(end).copied().unwrap_or(0);
-                    if matches!(c, b' ' | b'\t' | b'\n' | b'\r' | b'{' | b'/') || unicode_ws_len(self.s, end.min(self.s.len().saturating_sub(1))) > 0 {
+                    if matches!(c, b' ' | b'\t' | b'\n' | b'\r' | b'{' | b'/')
+                        || unicode_ws_len(self.s, end.min(self.s.len().saturating_sub(1))) > 0
+                    {
                         self.class_pending = Some(self.stack.len());
                     }
                 }
             }
-            b"await" => {
-                if self.fn_depth == 0 && self.arrows.is_empty() && !self.after_member() {
-                    let c = self.peek_sig(end);
-                    if is_ascii_ident_part(c)
-                        || matches!(c, b'\'' | b'"' | b'`' | b'(' | b'[' | b'!' | b'~' | b'+' | b'-' | b'/' | b'\\' | b'#')
-                        || c >= 0x80
-                    {
-                        self.out.has_tla = true;
-                    }
+            b"await" if self.fn_depth == 0 && self.arrows.is_empty() && !self.after_member() => {
+                let c = self.peek_sig(end);
+                if is_ascii_ident_part(c)
+                    || matches!(c, b'\'' | b'"' | b'`' | b'(' | b'[' | b'!' | b'~' | b'+' | b'-' | b'/' | b'\\' | b'#')
+                    || c >= 0x80
+                {
+                    self.out.has_tla = true;
                 }
             }
             _ => {}

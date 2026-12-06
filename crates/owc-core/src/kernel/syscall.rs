@@ -215,7 +215,10 @@ impl Kernel {
             "utimes" => {
                 let path = p("path");
                 let now = self.0.host.now();
-                fs_try!(self.with_vfs(|v| v.utimes(&path, n(a, "atime").unwrap_or(now), n(a, "mtime").unwrap_or(now))), path);
+                fs_try!(
+                    self.with_vfs(|v| v.utimes(&path, n(a, "atime").unwrap_or(now), n(a, "mtime").unwrap_or(now))),
+                    path
+                );
                 ok(Value::Null)
             }
             "truncate" => {
@@ -227,7 +230,8 @@ impl Kernel {
                 let prefix = p("prefix");
                 let mut i = 0u32;
                 loop {
-                    let candidate = format!("{}{:06x}", prefix, (self.0.host.now() as u64 ^ (i as u64 * 7919)) & 0xffffff);
+                    let candidate =
+                        format!("{}{:06x}", prefix, (self.0.host.now() as u64 ^ (i as u64 * 7919)) & 0xffffff);
                     if !self.vfs().exists(&candidate) {
                         fs_try!(self.with_vfs(|v| v.mkdir(&candidate, false)), candidate);
                         break ok(json!(candidate));
@@ -237,11 +241,14 @@ impl Kernel {
             }
             "open" => {
                 let path = p("path");
-                let flags = a.get("flags").map(|f| match f {
-                    Value::Number(n) => n.to_string(),
-                    Value::String(s) => s.clone(),
-                    _ => "r".into(),
-                }).unwrap_or_else(|| "r".into());
+                let flags = a
+                    .get("flags")
+                    .map(|f| match f {
+                        Value::Number(n) => n.to_string(),
+                        Value::String(s) => s.clone(),
+                        _ => "r".into(),
+                    })
+                    .unwrap_or_else(|| "r".into());
                 let f = fs_try!(self.open_file(&path, &flags), path);
                 let mut procs = self.0.procs.borrow_mut();
                 let Some(proc) = procs.get_mut(&pid) else { return Some(err(Errno::ESRCH, "open", None)) };
@@ -252,10 +259,11 @@ impl Kernel {
             }
             "close" => {
                 let fd = n(a, "fd").unwrap_or(-1.0) as i32;
-                let removed = self.0.procs.borrow_mut().get_mut(&pid).and_then(|p| if fd > 2 { p.fds.remove(&fd) } else { None });
+                let removed =
+                    self.0.procs.borrow_mut().get_mut(&pid).and_then(|p| if fd > 2 { p.fds.remove(&fd) } else { None });
                 match removed {
                     Some(_) => ok(Value::Null),
-                    None if fd <= 2 && fd >= 0 => ok(Value::Null),
+                    None if (0..=2).contains(&fd) => ok(Value::Null),
                     None => err(Errno::EBADF, "close", None),
                 }
             }
@@ -303,17 +311,24 @@ impl Kernel {
                 let fd = n(a, "fd").unwrap_or(-1.0) as i32;
                 let Some(f) = self.proc_fd(pid, fd) else { return Some(err(Errno::EBADF, "fstat", None)) };
                 match &*f {
-                    OpenFile::File(h) => ok(serde_json::to_value(fs_try!(self.vfs().stat_ino(h.ino), h.path.clone())).unwrap()),
-                    other => ok(json!({ "type": other.kind(), "size": 0, "mode": 0o020666, "ino": 0, "dev": 0, "nlink": 1,
+                    OpenFile::File(h) => {
+                        ok(serde_json::to_value(fs_try!(self.vfs().stat_ino(h.ino), h.path.clone())).unwrap())
+                    }
+                    other => {
+                        ok(json!({ "type": other.kind(), "size": 0, "mode": 0o020666, "ino": 0, "dev": 0, "nlink": 1,
                         "uid": 1000, "gid": 1000, "rdev": 0, "blksize": 4096, "blocks": 0,
-                        "atimeMs": 0, "mtimeMs": 0, "ctimeMs": 0, "birthtimeMs": 0, "isTTY": other.is_tty() })),
+                        "atimeMs": 0, "mtimeMs": 0, "ctimeMs": 0, "birthtimeMs": 0, "isTTY": other.is_tty() }))
+                    }
                 }
             }
             "ftruncate" => {
                 let fd = n(a, "fd").unwrap_or(-1.0) as i32;
                 let Some(f) = self.proc_fd(pid, fd) else { return Some(err(Errno::EBADF, "ftruncate", None)) };
                 if let OpenFile::File(h) = &*f {
-                    fs_try!(self.with_vfs(|v| v.truncate_ino(h.ino, n(a, "len").unwrap_or(0.0) as u64)), h.path.clone());
+                    fs_try!(
+                        self.with_vfs(|v| v.truncate_ino(h.ino, n(a, "len").unwrap_or(0.0) as u64)),
+                        h.path.clone()
+                    );
                 }
                 ok(Value::Null)
             }
@@ -339,8 +354,13 @@ impl Kernel {
                 let resolved = if let Some(abs) = a.get("path").and_then(|v| v.as_str()) {
                     let vfs = self.vfs();
                     match vfs.realpath(abs) {
-                        Ok(rp) => Ok(crate::resolve::Resolved { format: self.0.resolver.format_of(&vfs, &rp), path: rp }),
-                        Err(_) => Err(crate::resolve::ResolveError { code: "MODULE_NOT_FOUND", message: format!("Cannot find module '{}'", abs) }),
+                        Ok(rp) => {
+                            Ok(crate::resolve::Resolved { format: self.0.resolver.format_of(&vfs, &rp), path: rp })
+                        }
+                        Err(_) => Err(crate::resolve::ResolveError {
+                            code: "MODULE_NOT_FOUND",
+                            message: format!("Cannot find module '{}'", abs),
+                        }),
                     }
                 } else {
                     let from = p("from");
@@ -368,7 +388,10 @@ impl Kernel {
                 if let Some(map) = a.get("exports").and_then(|e| e.as_object()) {
                     let mut cfg = self.0.config.borrow_mut();
                     for (k, v) in map {
-                        let names = v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+                        let names = v
+                            .as_array()
+                            .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                            .unwrap_or_default();
                         cfg.builtin_exports.insert(k.clone(), names);
                     }
                 }
@@ -487,7 +510,10 @@ impl Kernel {
                 }
             }
             "stdinStart" => {
-                let already = matches!(self.0.procs.borrow().get(&pid).map(|p| &p.kind), Some(ProcKind::Worker { stdin_pump: Some(_), .. }));
+                let already = matches!(
+                    self.0.procs.borrow().get(&pid).map(|p| &p.kind),
+                    Some(ProcKind::Worker { stdin_pump: Some(_), .. })
+                );
                 if already {
                     return;
                 }
@@ -587,7 +613,11 @@ impl Kernel {
         if argv.is_empty() {
             return Err(Errno::EINVAL);
         }
-        let cwd = a.get("cwd").and_then(|c| c.as_str()).map(|c| path::resolve(&self.proc_cwd(parent), c)).unwrap_or_else(|| self.proc_cwd(parent));
+        let cwd = a
+            .get("cwd")
+            .and_then(|c| c.as_str())
+            .map(|c| path::resolve(&self.proc_cwd(parent), c))
+            .unwrap_or_else(|| self.proc_cwd(parent));
         if !self.vfs().is_dir(&cwd) {
             return Err(Errno::ENOENT);
         }
@@ -633,7 +663,8 @@ impl Kernel {
             };
             let stdout = mk(1, out_w);
             let stderr = mk(2, err_w);
-            let cpid = self.spawn(SpawnOpts { argv, cwd, env, stdin, stdout, stderr, ppid: parent, pgid: Some(parent_pgid) })?;
+            let cpid =
+                self.spawn(SpawnOpts { argv, cwd, env, stdin, stdout, stderr, ppid: parent, pgid: Some(parent_pgid) })?;
             let k = self.clone();
             let exit = self.exit_cell(cpid).ok_or(Errno::ESRCH)?;
             let timeout = n(a, "timeout").filter(|t| *t > 0.0);
@@ -675,7 +706,9 @@ impl Kernel {
         let stdin: Rc<OpenFile> = match stdio[0].as_str() {
             "inherit" => self.proc_fd(parent, 0).unwrap_or(Rc::new(OpenFile::Null)),
             "ignore" => Rc::new(OpenFile::Null),
-            s if s.starts_with("fd:") => self.proc_fd(parent, s[3..].parse().unwrap_or(0)).unwrap_or(Rc::new(OpenFile::Null)),
+            s if s.starts_with("fd:") => {
+                self.proc_fd(parent, s[3..].parse().unwrap_or(0)).unwrap_or(Rc::new(OpenFile::Null))
+            }
             _ => {
                 let (r, w) = Pipe::new();
                 parent_stdin_w = Some(Rc::new(OpenFile::PipeW(w)));
@@ -687,7 +720,9 @@ impl Kernel {
             match stdio[i].as_str() {
                 "inherit" => self.proc_fd(parent, i as i32).unwrap_or(Rc::new(OpenFile::Null)),
                 "ignore" => Rc::new(OpenFile::Null),
-                s if s.starts_with("fd:") => self.proc_fd(parent, s[3..].parse().unwrap_or(1)).unwrap_or(Rc::new(OpenFile::Null)),
+                s if s.starts_with("fd:") => {
+                    self.proc_fd(parent, s[3..].parse().unwrap_or(1)).unwrap_or(Rc::new(OpenFile::Null))
+                }
                 _ => {
                     let (r, w) = Pipe::new();
                     readers.push((i, r));
@@ -746,6 +781,8 @@ impl Kernel {
     /// Embedder fs API helper: write a file creating parents.
     pub fn api_write_file(&self, p: &str, data: &[u8], append: bool) -> SysResult<()> {
         let abs = path::resolve(&self.workdir(), p);
-        self.with_vfs(|v| v.write_file(&abs, data, WriteOpts { create: true, truncate: !append, append, exclusive: false }))
+        self.with_vfs(|v| {
+            v.write_file(&abs, data, WriteOpts { create: true, truncate: !append, append, exclusive: false })
+        })
     }
 }

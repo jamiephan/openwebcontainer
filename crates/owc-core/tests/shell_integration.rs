@@ -93,10 +93,7 @@ fn variables_and_control_flow() {
         p=/a/b/c.txt; echo ${p##*/} ${p%.*}
     "#);
     assert_eq!(code, 0, "output: {}", out);
-    assert_eq!(
-        out,
-        "hello world default 5\neq\n1,2,3,\nn=3\ngz\nfn:a:2\nrc=3\nnested deep\nyes\nc.txt /a/b/c\n"
-    );
+    assert_eq!(out, "hello world default 5\neq\n1,2,3,\nn=3\ngz\nfn:a:2\nrc=3\nnested deep\nyes\nc.txt /a/b/c\n");
 }
 
 #[test]
@@ -133,7 +130,8 @@ fn heredoc_and_subshell() {
 
 #[test]
 fn which_and_scripts() {
-    let (out, code, _) = run("which node npm ls; echo 'echo from script $1' > s.sh; sh s.sh arg; chmod +x s.sh; ./s.sh two");
+    let (out, code, _) =
+        run("which node npm ls; echo 'echo from script $1' > s.sh; sh s.sh arg; chmod +x s.sh; ./s.sh two");
     assert_eq!(code, 0, "{}", out);
     assert_eq!(out, "/usr/local/bin/node\n/usr/local/bin/npm\n/bin/ls\nfrom script arg\nfrom script two\n");
 }

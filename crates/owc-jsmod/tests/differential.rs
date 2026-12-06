@@ -40,10 +40,11 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
             walk(&p, out);
         } else if ft.is_file() {
             let n = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            if (n.ends_with(".js") || n.ends_with(".mjs") || n.ends_with(".cjs")) && !n.ends_with(".d.js") {
-                if std::fs::metadata(&p).map(|m| m.len() < 20_000_000).unwrap_or(false) {
-                    out.push(p);
-                }
+            if (n.ends_with(".js") || n.ends_with(".mjs") || n.ends_with(".cjs"))
+                && !n.ends_with(".d.js")
+                && std::fs::metadata(&p).map(|m| m.len() < 20_000_000).unwrap_or(false)
+            {
+                out.push(p);
             }
         }
     }

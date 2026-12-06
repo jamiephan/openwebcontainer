@@ -161,10 +161,7 @@ impl Vfs {
         if let NodeKind::File(ref d) = kind {
             self.bytes += d.len() as u64;
         }
-        self.nodes.insert(
-            ino,
-            Inode { kind, perm, nlink: 1, atime: now, mtime: now, ctime: now, birthtime: now },
-        );
+        self.nodes.insert(ino, Inode { kind, perm, nlink: 1, atime: now, mtime: now, ctime: now, birthtime: now });
         ino
     }
 
@@ -813,14 +810,12 @@ impl Vfs {
                     let data: Vec<u8> = match contents {
                         Some(serde_json::Value::String(s)) => s.as_bytes().to_vec(),
                         Some(serde_json::Value::Object(o)) => match o.get("$bytes").and_then(|v| v.as_str()) {
-                            Some(b64) => base64::engine::general_purpose::STANDARD
-                                .decode(b64)
-                                .map_err(|_| Errno::EINVAL)?,
+                            Some(b64) => {
+                                base64::engine::general_purpose::STANDARD.decode(b64).map_err(|_| Errno::EINVAL)?
+                            }
                             None => Vec::new(),
                         },
-                        Some(serde_json::Value::Array(a)) => {
-                            a.iter().map(|v| v.as_u64().unwrap_or(0) as u8).collect()
-                        }
+                        Some(serde_json::Value::Array(a)) => a.iter().map(|v| v.as_u64().unwrap_or(0) as u8).collect(),
                         _ => Vec::new(),
                     };
                     self.write_file(&p, &data, WriteOpts::overwrite())?;
@@ -1013,8 +1008,7 @@ mod tests {
         v.mkdir("/home/project/src", true).unwrap();
         v.write_file("/home/project/src/a.txt", b"hello", WriteOpts::overwrite()).unwrap();
         assert_eq!(v.read_file("/home/project/src/a.txt").unwrap(), b"hello");
-        v.write_file("/home/project/src/a.txt", b" world", WriteOpts { append: true, ..Default::default() })
-            .unwrap();
+        v.write_file("/home/project/src/a.txt", b" world", WriteOpts { append: true, ..Default::default() }).unwrap();
         assert_eq!(v.read_file("/home/project/src/a.txt").unwrap(), b"hello world");
         assert_eq!(v.readdir("/home/project").unwrap(), vec![("src".to_string(), FileType::Dir)]);
         assert_eq!(v.mkdir("/home/project", false), Err(Errno::EEXIST));

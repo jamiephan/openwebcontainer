@@ -181,10 +181,7 @@ fn dyn_edits(src: &str, d: &esm::DynImport, first_arg: &str, edits: &mut Vec<Edi
 /// * Import attributes are left untouched. Newlines are never added/removed;
 ///   if a replaced specifier contained line continuations, the line breaks
 ///   are re-emitted in a trailing `/* */` comment.
-pub fn rewrite_esm(
-    src: &str,
-    resolve: &mut dyn FnMut(&str, ImportKind) -> Option<String>,
-) -> Result<String, LexError> {
+pub fn rewrite_esm(src: &str, resolve: &mut dyn FnMut(&str, ImportKind) -> Option<String>) -> Result<String, LexError> {
     let sc = esm::scan(src)?;
     let mut edits = Vec::new();
     for r in sc.live_imports() {
@@ -217,8 +214,8 @@ pub fn rewrite_esm(
 ///
 /// If the source cannot be lexed, only the hashbang replacement is applied.
 pub fn rewrite_cjs(src: &str) -> String {
-    let base: std::borrow::Cow<str> = if src.starts_with("#!") {
-        std::borrow::Cow::Owned(format!("//{}", &src[2..]))
+    let base: std::borrow::Cow<str> = if let Some(rest) = src.strip_prefix("#!") {
+        std::borrow::Cow::Owned(format!("//{}", rest))
     } else {
         std::borrow::Cow::Borrowed(src)
     };

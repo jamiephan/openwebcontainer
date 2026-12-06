@@ -108,7 +108,15 @@ fn is_br_or_ws(c: u32) -> bool {
 }
 #[inline]
 fn is_punctuator(ch: u32) -> bool {
-    ch == 33 || ch == 37 || ch == 38 || (ch > 39 && ch < 48) || (ch > 57 && ch < 64) || ch == 91 || ch == 93 || ch == 94 || (ch > 122 && ch < 127)
+    ch == 33
+        || ch == 37
+        || ch == 38
+        || (ch > 39 && ch < 48)
+        || (ch > 57 && ch < 64)
+        || ch == 91
+        || ch == 93
+        || ch == 94
+        || (ch > 122 && ch < 127)
 }
 #[inline]
 fn is_br_or_ws_or_punctuator_not_dot(c: u32) -> bool {
@@ -116,12 +124,24 @@ fn is_br_or_ws_or_punctuator_not_dot(c: u32) -> bool {
 }
 #[inline]
 fn is_expression_punctuator(ch: u32) -> bool {
-    ch == 33 || ch == 37 || ch == 38 || (ch > 39 && ch < 47 && ch != 41) || (ch > 57 && ch < 64) || ch == 91 || ch == 94 || (ch > 122 && ch < 127 && ch != 125)
+    ch == 33
+        || ch == 37
+        || ch == 38
+        || (ch > 39 && ch < 47 && ch != 41)
+        || (ch > 57 && ch < 64)
+        || ch == 91
+        || ch == 94
+        || (ch > 122 && ch < 127 && ch != 125)
 }
 #[inline]
 fn is_token_run_char(ch: u32) -> bool {
     let lower = ch | 32;
-    (97..=122).contains(&lower) || (48..=57).contains(&ch) || ch == 36 || ch == 95 || ch == 92 || (ch > 127 && ch != 160)
+    (97..=122).contains(&lower)
+        || (48..=57).contains(&ch)
+        || ch == 36
+        || ch == 95
+        || ch == 92
+        || (ch > 127 && ch != 160)
 }
 
 const NON_ASCII: u32 = 0x100;
@@ -1345,8 +1365,8 @@ impl<'a> Cjs<'a> {
                     }
                 }
             }
-            61 /*=*/ => {
-                if assign {
+            61
+                if assign => {
                     if self.reexports.len() > 0 {
                         self.reexports = OrderedSet::default();
                     }
@@ -1360,7 +1380,6 @@ impl<'a> Cjs<'a> {
                         self.try_parse_require(RequireType::ExportAssign)?;
                     }
                 }
-            }
             _ => {}
         }
         self.pos = revert_pos;

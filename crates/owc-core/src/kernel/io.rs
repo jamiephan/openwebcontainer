@@ -24,6 +24,8 @@ pub struct Pipe {
 }
 
 impl Pipe {
+    /// Create a pipe and return its two ends (like `std::sync::mpsc::channel`).
+    #[allow(clippy::new_ret_no_self)]
     pub fn new() -> (PipeReader, PipeWriter) {
         let p = Rc::new(Pipe::default());
         (PipeReader::new(p.clone()), PipeWriter::new(p))
@@ -320,7 +322,10 @@ pub enum OpenFile {
     Tty(Rc<Tty>),
     File(FileHandle),
     /// Output forwarded to a host stream (API process output).
-    Sink { host: Rc<dyn Host>, id: u32 },
+    Sink {
+        host: Rc<dyn Host>,
+        id: u32,
+    },
     /// Writes are forwarded to a worker process as a message (used for child stdio pipes).
     Null,
 }

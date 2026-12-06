@@ -60,8 +60,19 @@ import { "a-b" as ab, 'c}d' as cd } from 'm';
     assert_eq!(
         specs(src),
         v(&[
-            (S, "a"), (S, "b"), (S, "c"), (S, "d"), (S, "e"), (S, "f"), (S, "g"), (S, "h"), (S, "i"),
-            (S, "j"), (S, "k"), (S, "l"), (S, "m"),
+            (S, "a"),
+            (S, "b"),
+            (S, "c"),
+            (S, "d"),
+            (S, "e"),
+            (S, "f"),
+            (S, "g"),
+            (S, "h"),
+            (S, "i"),
+            (S, "j"),
+            (S, "k"),
+            (S, "l"),
+            (S, "m"),
         ])
     );
     let a = analyze_esm(src).unwrap();
@@ -133,10 +144,7 @@ fn import_attributes_are_skipped() {
                export { default as l } from './z.json' with { type: 'json' };\n\
                const m = await import('./w.json', { with: { type: 'json' } });\n\
                import n from 'n';";
-    assert_eq!(
-        specs(src),
-        v(&[(S, "./x.json"), (S, "./y.json"), (E, "./z.json"), (D, "./w.json"), (S, "n")])
-    );
+    assert_eq!(specs(src), v(&[(S, "./x.json"), (S, "./y.json"), (E, "./z.json"), (D, "./w.json"), (S, "n")]));
     let out = rw(src);
     assert!(out.contains("import j from \"/r/./x.json\" with { type: 'json' };"));
     assert!(out.contains("assert { type: \"json\" }"));
@@ -148,10 +156,7 @@ fn specifier_escapes_and_offsets() {
     let src = r#"import a from '\x41B\u{43}\'';import b from "d\"e";import 'f\
 g';"#;
     let a = analyze_esm(src).unwrap();
-    assert_eq!(
-        a.imports.iter().map(|r| r.specifier.as_str()).collect::<Vec<_>>(),
-        vec!["ABC'", "d\"e", "fg"]
-    );
+    assert_eq!(a.imports.iter().map(|r| r.specifier.as_str()).collect::<Vec<_>>(), vec!["ABC'", "d\"e", "fg"]);
     for r in &a.imports {
         let q = src.as_bytes()[r.start];
         assert!(q == b'\'' || q == b'"');
@@ -190,7 +195,9 @@ fn phase_imports() {
 
 #[test]
 fn import_meta() {
-    for src in ["import.meta.url", "import . meta", "import/* x */./* y */meta", "import\n.\nmeta", "x = {...import.meta.env}"] {
+    for src in
+        ["import.meta.url", "import . meta", "import/* x */./* y */meta", "import\n.\nmeta", "x = {...import.meta.env}"]
+    {
         let a = analyze_esm(src).unwrap();
         assert!(a.has_import_meta, "{src}");
         assert!(a.has_module_syntax, "{src}");
@@ -295,11 +302,7 @@ fn keyword_as_property_or_method() {
     ];
     for (src, exp) in cases {
         let a = analyze_esm(src).unwrap();
-        assert_eq!(
-            a.imports.iter().map(|r| r.specifier.clone()).collect::<Vec<_>>(),
-            sv(exp),
-            "{src}"
-        );
+        assert_eq!(a.imports.iter().map(|r| r.specifier.clone()).collect::<Vec<_>>(), sv(exp), "{src}");
         assert_eq!(a.has_dynamic_import, !exp.is_empty(), "{src}");
         assert!(!a.has_module_syntax, "{src}");
         // rewriting must leave non-import uses alone
@@ -428,19 +431,20 @@ fn rewrite_dynamic_and_meta() {
     assert_eq!(rw("await import ( /*c*/ x )"), "await __owc_import (import.meta.url,  /*c*/ x )");
     assert_eq!(rw("import.meta.url"), "__owc_meta(import.meta).url");
     assert_eq!(rw("import /*a*/ . /*b*/ meta"), "__owc_meta(import /*a*/ . /*b*/ meta)");
-    assert_eq!(rw("import(import.meta.resolve('a'))"), "__owc_import(import.meta.url, __owc_meta(import.meta).resolve('a'))");
-    assert_eq!(rw("new URL('./x', import.meta.url)"), "new URL('./x', __owc_meta(import.meta).url)");
     assert_eq!(
-        rw("const {a} = {...import.meta.env}"),
-        "const {a} = {...__owc_meta(import.meta).env}"
+        rw("import(import.meta.resolve('a'))"),
+        "__owc_import(import.meta.url, __owc_meta(import.meta).resolve('a'))"
     );
+    assert_eq!(rw("new URL('./x', import.meta.url)"), "new URL('./x', __owc_meta(import.meta).url)");
+    assert_eq!(rw("const {a} = {...import.meta.env}"), "const {a} = {...__owc_meta(import.meta).env}");
     assert_eq!(rw("x.import('a'); class A { import() {} }"), "x.import('a'); class A { import() {} }");
     assert_eq!(rw("`${import('a')}`"), "`${__owc_import(import.meta.url, 'a')}`");
 }
 
 #[test]
 fn rewrite_preserves_lines() {
-    let src = "import x\nfrom\n'a'\nimport(\n// c\n'b'\n)\nimport\n.\nmeta\nimport 'c\\\nd'; x()\nimport.defer\n// c\n('e')";
+    let src =
+        "import x\nfrom\n'a'\nimport(\n// c\n'b'\n)\nimport\n.\nmeta\nimport 'c\\\nd'; x()\nimport.defer\n// c\n('e')";
     let out = rw(src);
     assert_eq!(out.matches('\n').count(), src.matches('\n').count(), "{out}");
     assert!(out.contains("\"/r/a\""));
@@ -524,7 +528,8 @@ fn detect_module_syntax_cases() {
 
 #[test]
 fn cjs_member_assignments() {
-    let (e, r) = cjs("exports.a = 1; module.exports.b = 2; exports['c'] = 3; module.exports[\"d\"] = 4; exports . e = 5;\n\
+    let (e, r) =
+        cjs("exports.a = 1; module.exports.b = 2; exports['c'] = 3; module.exports[\"d\"] = 4; exports . e = 5;\n\
                       exports /* c */ . /* d */ f = 6; exports.a = 7;");
     assert_eq!(e, sv(&["a", "b", "c", "d", "e", "f"]));
     assert!(r.is_empty());
@@ -729,11 +734,72 @@ fn no_panics_on_prefixes() {
 #[test]
 fn no_panics_on_random_token_soup() {
     const TOKENS: &[&str] = &[
-        "import", "export", "from", "as", "default", "await", "async", "function", "class", "return", "of", "in",
-        "for", "if", "while", "break", "continue", "exports", "module", ".", "...", "?.", "(", ")", "{", "}", "[",
-        "]", "`", "${", "'", "\"", "/", "//", "/*", "*/", "\\", "\n", "\r\n", " ", "=", "=>", ",", ";", ":", "*",
-        "meta", "require", "Object", "defineProperty", "keys", "forEach", "__exportStar", "x", "1", ".5", "é",
-        "\u{a0}", "\u{2028}", "#", "#!", "a\\u0062", "<!--", "-->", "++", "--",
+        "import",
+        "export",
+        "from",
+        "as",
+        "default",
+        "await",
+        "async",
+        "function",
+        "class",
+        "return",
+        "of",
+        "in",
+        "for",
+        "if",
+        "while",
+        "break",
+        "continue",
+        "exports",
+        "module",
+        ".",
+        "...",
+        "?.",
+        "(",
+        ")",
+        "{",
+        "}",
+        "[",
+        "]",
+        "`",
+        "${",
+        "'",
+        "\"",
+        "/",
+        "//",
+        "/*",
+        "*/",
+        "\\",
+        "\n",
+        "\r\n",
+        " ",
+        "=",
+        "=>",
+        ",",
+        ";",
+        ":",
+        "*",
+        "meta",
+        "require",
+        "Object",
+        "defineProperty",
+        "keys",
+        "forEach",
+        "__exportStar",
+        "x",
+        "1",
+        ".5",
+        "é",
+        "\u{a0}",
+        "\u{2028}",
+        "#",
+        "#!",
+        "a\\u0062",
+        "<!--",
+        "-->",
+        "++",
+        "--",
     ];
     let mut seed: u64 = 0x9E3779B97F4A7C15;
     let mut rnd = || {

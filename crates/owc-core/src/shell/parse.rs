@@ -40,7 +40,10 @@ pub enum RedirKind {
     /// `<<< word`
     HereString,
     /// `<<EOF` (body captured at parse time; `expand` = delimiter unquoted)
-    Heredoc { body: String, expand: bool },
+    Heredoc {
+        body: String,
+        expand: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -117,9 +120,8 @@ enum Tok {
     Eof,
 }
 
-const RESERVED: &[&str] = &[
-    "if", "then", "elif", "else", "fi", "while", "until", "do", "done", "for", "in", "case", "esac", "{", "}", "!",
-];
+const RESERVED: &[&str] =
+    &["if", "then", "elif", "else", "fi", "while", "until", "do", "done", "for", "in", "case", "esac", "{", "}", "!"];
 
 pub struct Parser<'a> {
     src: &'a [u8],
@@ -141,7 +143,8 @@ fn is_name_char(c: u8) -> bool {
 }
 
 pub fn parse(src: &str) -> Result<List, ParseError> {
-    let mut p = Parser { src: src.as_bytes(), pos: 0, peeked: None, pending_heredocs: Vec::new(), heredoc_bodies: Vec::new() };
+    let mut p =
+        Parser { src: src.as_bytes(), pos: 0, peeked: None, pending_heredocs: Vec::new(), heredoc_bodies: Vec::new() };
     let list = p.parse_list(&[])?;
     match p.peek()? {
         Tok::Eof => Ok(fill_heredocs(list, &p.heredoc_bodies)),
@@ -523,7 +526,10 @@ impl<'a> Parser<'a> {
                         Some(n) => {
                             // keep multi-byte chars intact
                             let len = utf8_len(n);
-                            let s = String::from_utf8_lossy(&self.src[self.pos + 1..(self.pos + 1 + len).min(self.src.len())]).to_string();
+                            let s = String::from_utf8_lossy(
+                                &self.src[self.pos + 1..(self.pos + 1 + len).min(self.src.len())],
+                            )
+                            .to_string();
                             parts.push(Part::Quoted(s));
                             self.pos += 1 + len;
                         }
@@ -618,7 +624,11 @@ impl<'a> Parser<'a> {
                     self.pos += 1;
                     return Ok(Some(Part::Len(name)));
                 }
-                let name = if self.ch().map(|c| c.is_ascii_digit() || matches!(c, b'?' | b'#' | b'@' | b'*' | b'$' | b'!')).unwrap_or(false) {
+                let name = if self
+                    .ch()
+                    .map(|c| c.is_ascii_digit() || matches!(c, b'?' | b'#' | b'@' | b'*' | b'$' | b'!'))
+                    .unwrap_or(false)
+                {
                     let c = self.ch().unwrap();
                     self.pos += 1;
                     (c as char).to_string()
@@ -670,7 +680,13 @@ impl<'a> Parser<'a> {
                         }
                         let arg_src = String::from_utf8_lossy(&self.src[start..self.pos]).to_string();
                         self.pos += 1;
-                        let mut sub = Parser { src: arg_src.as_bytes(), pos: 0, peeked: None, pending_heredocs: vec![], heredoc_bodies: vec![] };
+                        let mut sub = Parser {
+                            src: arg_src.as_bytes(),
+                            pos: 0,
+                            peeked: None,
+                            pending_heredocs: vec![],
+                            heredoc_bodies: vec![],
+                        };
                         let arg = sub.lex_word_all()?;
                         Ok(Some(Part::VarOp { name, op, arg, quoted }))
                     }
@@ -790,23 +806,18 @@ impl<'a> Parser<'a> {
             negate = true;
         }
         let mut cmds = vec![self.parse_command()?];
-        loop {
-            match self.peek()? {
-                Tok::Op("|") | Tok::Op("|&") => {
-                    let t = self.next()?;
-                    if t == Tok::Op("|&") {
-                        if let Some(Command::Simple(s)) = cmds.last_mut() {
-                            s.redirs.push(Redir { fd: 2, kind: RedirKind::DupOut, target: vec![Part::Lit("1".into())] });
-                        }
-                    }
-                    self.skip_newlines()?;
-                    if self.peek()? == Tok::Eof {
-                        return Err(ParseError::Incomplete("expected command after `|`".into()));
-                    }
-                    cmds.push(self.parse_command()?);
+        while let Tok::Op("|") | Tok::Op("|&") = self.peek()? {
+            let t = self.next()?;
+            if t == Tok::Op("|&") {
+                if let Some(Command::Simple(s)) = cmds.last_mut() {
+                    s.redirs.push(Redir { fd: 2, kind: RedirKind::DupOut, target: vec![Part::Lit("1".into())] });
                 }
-                _ => break,
             }
+            self.skip_newlines()?;
+            if self.peek()? == Tok::Eof {
+                return Err(ParseError::Incomplete("expected command after `|`".into()));
+            }
+            cmds.push(self.parse_command()?);
         }
         Ok(Pipeline { negate, cmds })
     }
@@ -924,13 +935,8 @@ impl<'a> Parser<'a> {
                         _ => return Err(ParseError::Syntax("expected name after `for`".into())),
                     };
                     let mut items = None;
-                    loop {
-                        match self.peek()? {
-                            Tok::Newline | Tok::Op(";") => {
-                                self.next()?;
-                            }
-                            _ => break,
-                        }
+                    while let Tok::Newline | Tok::Op(";") = self.peek()? {
+                        self.next()?;
                     }
                     if self.peek_reserved()?.as_deref() == Some("in") {
                         self.next()?;
@@ -980,13 +986,23 @@ impl<'a> Parser<'a> {
                             match self.next()? {
                                 Tok::Word(w, _) => pats.push(w),
                                 Tok::Eof => return Err(ParseError::Incomplete("expected `esac`".into())),
-                                t => return Err(ParseError::Syntax(format!("unexpected {} in case pattern", tok_desc(&t)))),
+                                t => {
+                                    return Err(ParseError::Syntax(format!(
+                                        "unexpected {} in case pattern",
+                                        tok_desc(&t)
+                                    )))
+                                }
                             }
                             match self.next()? {
                                 Tok::Op("|") => continue,
                                 Tok::Op(")") => break,
                                 Tok::Eof => return Err(ParseError::Incomplete("expected `)`".into())),
-                                t => return Err(ParseError::Syntax(format!("unexpected {} in case pattern", tok_desc(&t)))),
+                                t => {
+                                    return Err(ParseError::Syntax(format!(
+                                        "unexpected {} in case pattern",
+                                        tok_desc(&t)
+                                    )))
+                                }
                             }
                         }
                         let body = self.parse_list(&["esac", ";;"])?;
@@ -1172,7 +1188,9 @@ mod tests {
         let l = parse("if [ -f x ]; then echo y; elif true; then :; else echo n; fi").unwrap();
         assert!(matches!(l.items[0].0.first.cmds[0], Command::If { ref branches, .. } if branches.len() == 2));
         let l = parse("for f in a b c; do echo $f; done").unwrap();
-        assert!(matches!(l.items[0].0.first.cmds[0], Command::For { ref items, .. } if items.as_ref().unwrap().len() == 3));
+        assert!(
+            matches!(l.items[0].0.first.cmds[0], Command::For { ref items, .. } if items.as_ref().unwrap().len() == 3)
+        );
         let l = parse("while false\ndo\n  echo x\ndone").unwrap();
         assert!(matches!(l.items[0].0.first.cmds[0], Command::While { .. }));
         let l = parse("greet() { echo hi $1; }\ngreet bob").unwrap();

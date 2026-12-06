@@ -272,7 +272,17 @@ impl Kernel {
     fn init_fs(&self) {
         let workdir = self.0.config.borrow().workdir.clone();
         let mut vfs = self.0.vfs.borrow_mut();
-        for d in ["/bin", "/usr/bin", "/usr/local/bin", "/usr/local/lib/node_modules", "/tmp", "/etc", "/dev", "/home/.npm-global/bin", &workdir] {
+        for d in [
+            "/bin",
+            "/usr/bin",
+            "/usr/local/bin",
+            "/usr/local/lib/node_modules",
+            "/tmp",
+            "/etc",
+            "/dev",
+            "/home/.npm-global/bin",
+            &workdir,
+        ] {
             let _ = vfs.mkdir(d, true);
         }
         let _ = vfs.write_file(
@@ -360,7 +370,8 @@ impl Kernel {
                     return Err(Errno::EBADF);
                 }
                 let n = self.with_vfs(|vfs| {
-                    let off = if h.append { vfs.read_ino(h.ino).map(|d| d.len() as u64).unwrap_or(0) } else { h.pos.get() };
+                    let off =
+                        if h.append { vfs.read_ino(h.ino).map(|d| d.len() as u64).unwrap_or(0) } else { h.pos.get() };
                     let n = vfs.write_at(h.ino, off, data)?;
                     h.pos.set(off + n as u64);
                     if vfs.track_changes {
@@ -474,11 +485,13 @@ impl Kernel {
         }
         let ext = path::extname(&file);
         let is_js = matches!(ext.as_str(), ".js" | ".mjs" | ".cjs");
-        if first_line.starts_with("#!") {
-            let interp = first_line[2..].trim();
+        if let Some(interp) = first_line.strip_prefix("#!") {
+            let interp = interp.trim();
             let words: Vec<&str> = interp.split_whitespace().collect();
             let prog = match words.first() {
-                Some(w) if w.ends_with("/env") => words.iter().skip(1).find(|w| !w.starts_with('-')).copied().unwrap_or(""),
+                Some(w) if w.ends_with("/env") => {
+                    words.iter().skip(1).find(|w| !w.starts_with('-')).copied().unwrap_or("")
+                }
                 Some(w) => w.rsplit('/').next().unwrap_or(""),
                 None => "",
             };
@@ -539,7 +552,8 @@ impl Kernel {
         match exec {
             Exec::Node => {
                 let tty = |f: &OpenFile| f.is_tty();
-                let size = opts.stdout.tty().or(opts.stdin.tty()).map(|t| (t.cols.get(), t.rows.get())).unwrap_or((80, 24));
+                let size =
+                    opts.stdout.tty().or(opts.stdin.tty()).map(|t| (t.cols.get(), t.rows.get())).unwrap_or((80, 24));
                 let cfg = self.0.config.borrow();
                 let init = json!({
                     "pid": pid,
@@ -702,9 +716,11 @@ impl Kernel {
                     }
                 }
                 ProcKind::Native { .. } => {
-                    if matches!(sig, "SIGWINCH" | "SIGCHLD" | "SIGCONT" | "SIGTSTP" | "SIGSTOP") {
-                        Act::Ignore
-                    } else if p.argv.first().map(|a| a == "jsh" || a.ends_with("/jsh")).unwrap_or(false) && sig == "SIGINT" {
+                    let is_shell = p.argv.first().map(|a| a == "jsh" || a.ends_with("/jsh")).unwrap_or(false);
+                    // Interactive shells survive ^C (it is meant for their foreground job).
+                    if matches!(sig, "SIGWINCH" | "SIGCHLD" | "SIGCONT" | "SIGTSTP" | "SIGSTOP")
+                        || (is_shell && sig == "SIGINT")
+                    {
                         Act::Ignore
                     } else {
                         Act::Kill
@@ -898,9 +914,7 @@ impl Kernel {
                     ChangeKind::Change => "change",
                 };
                 for w in watchers.iter() {
-                    let rel = if *p == w.path {
-                        Some(path::basename(p))
-                    } else if w.is_dir && path::dirname(p) == w.path {
+                    let rel = if *p == w.path || (w.is_dir && path::dirname(p) == w.path) {
                         Some(path::basename(p))
                     } else if w.is_dir && w.recursive && p.starts_with(&format!("{}/", w.path.trim_end_matches('/'))) {
                         Some(path::relative(&w.path, p))
@@ -917,7 +931,9 @@ impl Kernel {
         }
         for (owner, id, ev, rel) in deliveries {
             match owner {
-                Some(pid) => self.0.host.post(pid, json!({ "t": "watch", "id": id, "event": ev, "filename": rel }), None),
+                Some(pid) => {
+                    self.0.host.post(pid, json!({ "t": "watch", "id": id, "event": ev, "filename": rel }), None)
+                }
                 None => self.0.host.event("watch", json!({ "id": id, "event": ev, "filename": rel })),
             }
         }
@@ -932,12 +948,8 @@ impl Kernel {
 pub fn parse_flags(flags: &str) -> SysResult<(bool, bool, WriteOpts)> {
     if let Ok(n) = flags.parse::<u32>() {
         let acc = n & 3;
-        let opts = WriteOpts {
-            create: n & 64 != 0,
-            exclusive: n & 128 != 0,
-            truncate: n & 512 != 0,
-            append: n & 1024 != 0,
-        };
+        let opts =
+            WriteOpts { create: n & 64 != 0, exclusive: n & 128 != 0, truncate: n & 512 != 0, append: n & 1024 != 0 };
         return Ok((acc == 0 || acc == 2, acc == 1 || acc == 2, opts));
     }
     let f = flags.replace('s', "");

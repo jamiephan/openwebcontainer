@@ -1,0 +1,7 @@
+# Used by rustup locally and in CI. `stable` keeps us on the current release;
+# the wasm target is needed for owc-wasm and the Cloudflare Worker.
+[toolchain]
+channel = "stable"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]
