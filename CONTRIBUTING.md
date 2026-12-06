@@ -34,6 +34,14 @@ npm run build && node tests/e2e/run.mjs --stress
 | Build | Linux, Windows, macOS | WASM kernel + JS bundles (uploaded per OS) |
 | E2E | Linux, Windows, macOS | Playwright/Chromium suite against `wrangler dev` using that OS's build; on Linux also proxy smoke tests and `wrangler deploy --dry-run` |
 | CI passed | — | Aggregate status — use this as the single required check in branch protection |
+| Deploy demo | Linux | On pushes to `main` only, after *CI passed*: deploys the tested build to <https://openwebcontainer-demo.jamiephan.workers.dev> (`wrangler deploy --env demo`) and checks the live site |
+
+### Demo vs. production
+
+* **Demo** (`[env.demo]` in `crates/owc-proxy/wrangler.toml`, worker `openwebcontainer-demo`): follows `main`.
+  Locked down for public use: `ALLOWED_HOSTS` allow-list (the npm mirror is unaffected), private
+  addresses blocked, TCP relay off.
+* **Production** (top-level worker `owc-proxy`): deployed by the *Release* workflow from tagged releases.
 
 ## Releases & versioning
 

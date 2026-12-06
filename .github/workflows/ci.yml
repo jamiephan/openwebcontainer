@@ -182,3 +182,59 @@ jobs:
         run: |
           echo '${{ toJSON(needs) }}' | jq -e 'to_entries | all(.value.result == "success")' > /dev/null \
             || { echo "::error::One or more CI jobs failed or were cancelled"; exit 1; }
+
+  # Every green push to main updates the public demo (wrangler env "demo").
+  deploy-demo:
+    name: Deploy demo (Cloudflare)
+    needs: ci-ok
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: deploy-demo
+      cancel-in-progress: false
+    environment:
+      name: demo
+      url: https://openwebcontainer-demo.jamiephan.workers.dev
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      DEMO_URL: https://openwebcontainer-demo.jamiephan.workers.dev
+    steps:
+      - name: Check Cloudflare credentials
+        id: creds
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice title=Demo deploy skipped::Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets to deploy the demo."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v7
+        if: steps.creds.outputs.ok == 'true'
+      - uses: ./.github/actions/setup
+        if: steps.creds.outputs.ok == 'true'
+        with:
+          wasm-tools: "true"
+          cache-key: worker
+      # Deploy exactly what CI just tested.
+      - uses: actions/download-artifact@v8
+        if: steps.creds.outputs.ok == 'true'
+        with:
+          name: build-ubuntu-latest
+      - name: wrangler deploy --env demo
+        if: steps.creds.outputs.ok == 'true'
+        working-directory: crates/owc-proxy
+        run: npx wrangler deploy --env demo --message "main@${GITHUB_SHA::7}"
+      - name: Check the live site
+        if: steps.creds.outputs.ok == 'true'
+        run: |
+          for i in $(seq 1 12); do
+            if curl -fsS "$DEMO_URL/__owc/health"; then break; fi
+            [ "$i" = 12 ] && { echo "::error::$DEMO_URL/__owc/health is not responding"; exit 1; }
+            sleep 5
+          done
+          echo
+          curl -fsSI "$DEMO_URL/" | grep -i '^cross-origin-opener-policy: same-origin' \
+            || { echo "::error::demo page is missing COOP/COEP headers"; exit 1; }
+          echo "### Demo deployed: $DEMO_URL" >> "$GITHUB_STEP_SUMMARY"

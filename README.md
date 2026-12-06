@@ -4,6 +4,8 @@
 [![Release](https://img.shields.io/github/v/release/jamiephan/openwebcontainer?include_prereleases&sort=semver)](https://github.com/jamiephan/openwebcontainer/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
+**▶ Live demo: <https://openwebcontainer-demo.jamiephan.workers.dev>** (deployed from `main`)
+
 **An open-source, in-browser Node.js runtime written in Rust + WebAssembly**, with an API
 compatible with the core of [`@webcontainer/api`](https://webcontainers.io). Boot a container in
 milliseconds, run `npm install`, Node scripts, an interactive shell, and real dev servers

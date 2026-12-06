@@ -26,3 +26,20 @@ BLOCK_PRIVATE = "true"
 RELAY_ENABLED = "true"
 # Upstream registry for /__owc/npm/*.
 NPM_REGISTRY = "https://registry.npmjs.org"
+
+# Public demo, deployed from main by CI (`wrangler deploy --env demo`):
+#   https://openwebcontainer-demo.jamiephan.workers.dev
+# Production (the top-level worker) is deployed from tagged releases.
+[env.demo]
+name = "openwebcontainer-demo"
+workers_dev = true
+
+# `vars` are not inherited by environments, so all of them are repeated here.
+[env.demo.vars]
+# Locked down for a public site. The npm mirror (/__owc/npm) always uses NPM_REGISTRY and is not
+# affected by this list, so `npm install` keeps working.
+ALLOWED_HOSTS = "registry.npmjs.org,*.npmjs.org,github.com,*.github.com,*.githubusercontent.com,example.com,jsonplaceholder.typicode.com"
+BLOCK_PRIVATE = "true"
+# Raw TCP is not needed by the demo templates.
+RELAY_ENABLED = "false"
+NPM_REGISTRY = "https://registry.npmjs.org"
