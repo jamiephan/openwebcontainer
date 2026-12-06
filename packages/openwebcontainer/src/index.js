@@ -9,8 +9,10 @@
 
 import initWasm, { OwcKernel } from '../wasm/owc_wasm.js';
 import { WsBridge } from './ws-bridge.js';
+import { TypeScriptService, isTypeScriptPath, nodeModulesError } from './typescript.js';
 
 const enc = new TextEncoder();
+const dec = new TextDecoder();
 const SAB_DATA_SIZE = 4 << 20;
 /** How long a newly opened port must stay open before `server-ready` fires (ms). */
 const SERVER_READY_DELAY = 200;
@@ -56,6 +58,23 @@ function treeToExternal(tree) {
     }
   }
   return out;
+}
+
+function encodeResp(obj, bin) {
+  const json = enc.encode(JSON.stringify(obj));
+  const out = new Uint8Array(4 + json.length + (bin ? bin.length : 0));
+  new DataView(out.buffer).setUint32(0, json.length, true);
+  out.set(json, 4);
+  if (bin) out.set(bin, 4 + json.length);
+  return out;
+}
+
+function safeDecode(s) {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
 }
 
 function encodeMsg(op, args, bin) {
@@ -156,6 +175,8 @@ export class WebContainer {
    * @param {string} [options.serviceWorkerScope='/'] scope to register the service worker with
    * @param {string} [options.runtimeUrl] URL of owc-runtime.js
    * @param {string} [options.wasmUrl] URL of owc_wasm_bg.wasm
+   * @param {string} [options.sqliteWasmUrl] URL of owc-sqlite3.wasm (node:sqlite), fetched on first use
+   * @param {false|{amaroUrl?: string}} [options.typescript] TypeScript type stripping (Node 26 default); `false` disables it
    */
   static async boot(options = {}) {
     while (WebContainer._booting) await WebContainer._booting.catch(() => {});
@@ -183,6 +204,7 @@ export class WebContainer {
     const swUrl = new URL(options.serviceWorkerUrl || './owc-sw.js', base);
     const runtimeUrl = new URL(options.runtimeUrl || './owc-runtime.js', base);
     const wasmUrl = new URL(options.wasmUrl || './owc_wasm_bg.wasm', base);
+    options = { ...options, sqliteWasmUrl: new URL(options.sqliteWasmUrl || './owc-sqlite3.wasm', base).href };
 
     const [reg, wasmModule, proxyUrl] = await Promise.all([
       registerServiceWorker(swUrl, options.serviceWorkerScope ?? '/'),
@@ -215,9 +237,25 @@ export class WebContainer {
     this._ports = new Set();
     this._readyTimers = new Map();
     const proxyAbs = proxyUrl ? new URL(proxyUrl, location.href).href.replace(/\/$/, '') : null;
-    this._config = { cid: this._cid, vmBase: this._vmBase, origin: location.origin, proxyUrl: proxyAbs, relay: options.relay !== false };
+    this._config = { cid: this._cid, vmBase: this._vmBase, origin: location.origin, proxyUrl: proxyAbs, relay: options.relay !== false, typescript: options.typescript !== false };
+    this._sqliteWasmUrl = options.sqliteWasmUrl;
     this.fs = new FileSystemAPI(this);
     this._kernel = new OwcKernel(this._hostImpl(), options.workdirName || 'project');
+    this._ts =
+      options.typescript === false
+        ? null
+        : new TypeScriptService({
+            workdir: () => this._kernel.workdir(),
+            readFile: (p) => {
+              try {
+                return this._kernel.readFile(p);
+              } catch {
+                return null;
+              }
+            },
+            proxyUrl: proxyAbs,
+            amaroUrl: options.typescript?.amaroUrl,
+          });
     this._ws = new WsBridge(this._kernel);
     const registry = options.npmRegistry || (proxyAbs ? `${proxyAbs}/npm` : 'https://registry.npmjs.org');
     this._kernel.setRegistry(registry.replace(/\/$/, ''), registry.startsWith('https://registry.npmjs.org') ? undefined : 'https://registry.npmjs.org', registry.startsWith('https://registry.npmjs.org') ? undefined : registry.replace(/\/$/, ''));
@@ -339,6 +377,9 @@ export class WebContainer {
       case 'more':
         if (entry.pending) this._writeChunk(entry);
         break;
+      case 'hostSys':
+        this._hostSyscall(entry, d.req);
+        break;
       case 'msg':
         this._kernel.message(pid, entry.chan, d.req);
         break;
@@ -363,6 +404,79 @@ export class WebContainer {
         this._kernel.message(pid, 0, encodeMsg('write', { fd: 2 }, enc.encode(d.message + '\n')));
         this._kernel.workerDied(pid, 1);
         break;
+    }
+  }
+
+  /**
+   * Synchronous syscalls served by the host page rather than the kernel because they need async
+   * work here (the worker stays blocked in Atomics.wait meanwhile). Same frame format as `sys`.
+   */
+  async _hostSyscall(entry, req) {
+    const n = new DataView(req.buffer, req.byteOffset, req.byteLength).getUint32(0, true);
+    const args = JSON.parse(dec.decode(req.subarray(4, 4 + n)));
+    const bin = req.subarray(4 + n);
+    let resp;
+    try {
+      switch (args.op) {
+        case 'stripTypes': {
+          if (!this._ts) throw { code: 'ERR_OWC_TYPESCRIPT_DISABLED', message: 'TypeScript support is disabled (boot option typescript: false)' };
+          if (args.mode === 'transform') this._ts.esmMode = 'transform';
+          const r = await this._ts.strip(dec.decode(bin), { filename: args.filename, mode: args.mode, sourceMap: args.sourceMap });
+          resp = encodeResp({ ok: { map: r.map ?? null } }, enc.encode(r.code));
+          break;
+        }
+        case 'loadAsset': {
+          // Large wasm modules that processes load on demand (node:sqlite). Fetched once per page.
+          if (args.name !== 'sqlite3.wasm') throw { code: 'ENOENT', message: `unknown asset ${args.name}` };
+          this._assets ??= new Map();
+          if (!this._assets.has(args.name)) {
+            const p = fetch(this._sqliteWasmUrl).then((r) => {
+              if (!r.ok) throw new Error(`HTTP ${r.status} for ${this._sqliteWasmUrl}`);
+              return r.arrayBuffer();
+            });
+            this._assets.set(args.name, p);
+            p.catch(() => this._assets.delete(args.name));
+          }
+          let bytes;
+          try {
+            bytes = new Uint8Array(await this._assets.get(args.name));
+          } catch (e) {
+            throw { code: 'ERR_OWC_ASSET_UNAVAILABLE', message: `node:sqlite could not load owc-sqlite3.wasm: ${e.message}` };
+          }
+          resp = encodeResp({ ok: null }, bytes);
+          break;
+        }
+        case 'tsMode':
+          if (this._ts) this._ts.esmMode = args.mode;
+          resp = encodeResp({ ok: null });
+          break;
+        default:
+          throw { code: 'ENOSYS', message: `unknown host syscall ${args.op}` };
+      }
+    } catch (e) {
+      resp = encodeResp({ err: { code: e?.code, message: e?.message ?? String(e), name: e?.name } });
+    }
+    this._respond(entry, resp);
+  }
+
+  /** Serve a `.ts`/`.mts`/`.cts` file to the Service Worker: strip the types, then let the kernel rewrite. */
+  async _serveTypeScript(d, file) {
+    const fail = (e) => {
+      const body = enc.encode(`const e = new ${e.name === 'SyntaxError' ? 'SyntaxError' : 'Error'}(${JSON.stringify(e.message)}); e.code = ${JSON.stringify(e.code)}; throw e;\n`);
+      return { status: 200, contentType: 'text/javascript; charset=utf-8', body };
+    };
+    let raw;
+    try {
+      raw = this._kernel.readFile(file);
+    } catch {
+      return this._kernel.serveModule(this._vmBase, d.kind, d.rest, d.query);
+    }
+    if (file.split('/').includes('node_modules')) return fail(nodeModulesError(file));
+    try {
+      const { code } = await this._ts.strip(dec.decode(raw), { filename: file, mode: this._ts.esmMode });
+      return this._kernel.serveModuleSource(this._vmBase, d.rest, d.query, code);
+    } catch (e) {
+      return fail(e);
     }
   }
 
@@ -453,8 +567,10 @@ export class WebContainer {
     if (d.type === 'owc-ping') {
       port?.postMessage({ ok: true });
     } else if (d.type === 'owc-module') {
-      const r = this._kernel.serveModule(this._vmBase, d.kind, d.rest, d.query);
-      port.postMessage({ status: r.status, contentType: r.contentType, body: r.body.buffer }, [r.body.buffer]);
+      const reply = (r) => port.postMessage({ status: r.status, contentType: r.contentType, body: r.body.buffer }, [r.body.buffer]);
+      const file = d.kind === 'fs' && this._ts ? safeDecode(d.rest) : null;
+      if (file && isTypeScriptPath(file)) this._serveTypeScript(d, file).then(reply);
+      else reply(this._kernel.serveModule(this._vmBase, d.kind, d.rest, d.query));
     } else if (d.type === 'owc-ws') {
       this._ws.open(d, port);
     } else if (d.type === 'owc-http') {

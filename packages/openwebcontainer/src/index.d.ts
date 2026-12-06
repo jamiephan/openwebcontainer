@@ -35,6 +35,14 @@ export interface BootOptions {
   serviceWorkerScope?: string;
   runtimeUrl?: string;
   wasmUrl?: string;
+  /** URL of owc-sqlite3.wasm, fetched the first time a process opens a node:sqlite database. */
+  sqliteWasmUrl?: string;
+  /**
+   * TypeScript type stripping, on by default like Node 26 (`node file.ts`, `require('./x.cts')`,
+   * `import './x.mts'`). Node's own stripper (amaro) is fetched on first use from `amaroUrl`
+   * (default jsDelivr), unless `amaro` is installed in the project or globally. `false` disables it.
+   */
+  typescript?: false | { amaroUrl?: string };
 }
 
 export interface SpawnOptions {

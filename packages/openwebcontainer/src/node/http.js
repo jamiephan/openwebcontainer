@@ -1102,8 +1102,51 @@ export function get(input, options, cb) {
 
 export function setMaxIdleHTTPParsers() {}
 
+/** Node 26: non-throwing variants of validateHeaderName/validateHeaderValue. */
+export function isValidHeaderName(name) {
+  return typeof name === 'string' && name.length > 0 && TOKEN.test(name);
+}
+export function isValidHeaderValue(value) {
+  return value !== undefined && !/[^\t\x20-\x7e\x80-\xff]/.test(String(value));
+}
+
+function wsKey(key) {
+  const k = key instanceof Uint8Array ? key : ArrayBuffer.isView(key) ? new Uint8Array(key.buffer, key.byteOffset, key.byteLength) : null;
+  if (!k || k.length < 4) throw codeErr(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "key" argument must be a 4-byte Buffer, TypedArray, or DataView.');
+  return k;
+}
+const bytesOf = (v, name) => {
+  if (!ArrayBuffer.isView(v)) throw codeErr(TypeError, 'ERR_INVALID_ARG_TYPE', `The "${name}" argument must be an instance of Buffer, TypedArray, or DataView.`);
+  return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+};
+/** Node 26: RFC 6455 masking of `source` with the 4-byte `key` into `output` at `offset`. */
+export function websocketMask(source, key, output, offset = 0, length) {
+  const src = bytesOf(source, 'source');
+  const out = bytesOf(output, 'output');
+  const k = wsKey(key);
+  const n = length ?? src.length;
+  for (let i = 0; i < n; i++) out[offset + i] = src[i] ^ k[i & 3];
+}
+/** Node 26: unmask `buffer` in place. */
+export function websocketUnmask(buffer, key) {
+  const b = bytesOf(buffer, 'buffer');
+  const k = wsKey(key);
+  for (let i = 0; i < b.length; i++) b[i] ^= k[i & 3];
+}
+/**
+ * Node 26: route http/https/fetch through HTTP(S)_PROXY. Outgoing requests already leave the
+ * browser through fetch / the owc-proxy, so this is accepted without effect; returns the restore
+ * function like Node.
+ */
+export function setGlobalProxyFromEnv(env = globalThis.process?.env ?? {}) {
+  if (env === null || typeof env !== 'object') throw codeErr(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "proxyEnv" argument must be of type object.');
+  return () => {};
+}
+
 const http = {
   METHODS, STATUS_CODES, maxHeaderSize, Agent, globalAgent, ClientRequest, IncomingMessage, OutgoingMessage,
   ServerResponse, Server, createServer, request, get, validateHeaderName, validateHeaderValue, setMaxIdleHTTPParsers,
+  isValidHeaderName, isValidHeaderValue, websocketMask, websocketUnmask, setGlobalProxyFromEnv,
+  WebSocket: globalThis.WebSocket, CloseEvent: globalThis.CloseEvent, MessageEvent: globalThis.MessageEvent,
 };
 export default http;

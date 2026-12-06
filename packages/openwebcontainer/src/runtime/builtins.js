@@ -32,6 +32,24 @@ import nodeTest from '../node/test.js';
 import { tty, vm, perf_hooks, v8, inspector, cluster, dgram, http2, trace_events, domain, Console } from '../node/misc.js';
 import worker_threads from '../node/worker_threads.js';
 import wasi from '../node/wasi.js';
+import sqlite, { configureSqlite } from '../node/sqlite.js';
+import { hostSysRaw } from './rt.js';
+
+// node:sqlite loads its wasm on the first database open: the host page fetches it (once) and the
+// worker compiles it synchronously, which workers allow at any size.
+configureSqlite({
+  loadModule: () => new WebAssembly.Module(hostSysRaw('loadAsset', { name: 'sqlite3.wasm' }).bin),
+  fs,
+  cwd: () => process.cwd(),
+});
+
+// node:sea — a container is never a single-executable application.
+const notSea = () => {
+  const e = new Error('Operation cannot be invoked when not in a single-executable application');
+  e.code = 'ERR_NOT_IN_SINGLE_EXECUTABLE_APPLICATION';
+  throw e;
+};
+const sea = { isSea: () => false, getAsset: notSea, getRawAsset: notSea, getAssetAsBlob: notSea, getAssetKeys: notSea };
 
 const lazy = {
   module: () => globalThis.__owc_Module,
@@ -96,11 +114,17 @@ const table = {
   worker_threads,
   zlib,
   test: nodeTest,
+  sea,
+  sqlite,
 };
 
 const prefixOnly = new Set(['test', 'sqlite', 'test/reporters', 'sea']);
 
-export const builtinNames = [...Object.keys(table), 'console', 'module', 'repl'].filter((n) => !prefixOnly.has(n)).sort();
+// Node 26 lists the node:-only builtins too, prefixed, after the others.
+export const builtinNames = [
+  ...[...Object.keys(table), 'console', 'module', 'repl'].filter((n) => !prefixOnly.has(n)).sort(),
+  ...Object.keys(table).filter((n) => prefixOnly.has(n)).sort().map((n) => 'node:' + n),
+];
 
 const cache = new Map();
 

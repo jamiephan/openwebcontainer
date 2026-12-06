@@ -37,6 +37,7 @@
     "./owc-sw.js": "./dist/owc-sw.js",
     "./owc-runtime.js": "./dist/owc-runtime.js",
     "./owc_wasm_bg.wasm": "./dist/owc_wasm_bg.wasm",
+    "./owc-sqlite3.wasm": "./dist/owc-sqlite3.wasm",
     "./package.json": "./package.json"
   },
   "sideEffects": false,
@@ -45,6 +46,7 @@
     "provenance": true
   },
   "devDependencies": {
+    "@sqlite.org/sqlite-wasm": "3.54.1-build1",
     "acorn": "^8.19.0",
     "buffer": "^6.0.3",
     "events": "^3.3.0",

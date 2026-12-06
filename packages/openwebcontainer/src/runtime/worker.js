@@ -1,14 +1,18 @@
 // Process worker entry point: boots a Node.js-compatible environment inside a module
 // Web Worker and runs the program described by the kernel's init message.
+// First: engine built-ins that later modules rely on (Symbol.dispose, ...). Imported by name
+// because the package is "sideEffects": false (a bare import would be tree-shaken away).
+import { polyfillsInstalled } from './polyfills.js';
 import { initSync } from '../../wasm/owc_wasm.js';
 import * as wasm from '../../wasm/owc_wasm.js';
-import { rt, setupChannel, dispatch, sys, sysRaw, scheduleExitCheck, track, textDecoder, post } from './rt.js';
+import { rt, setupChannel, dispatch, sys, sysRaw, hostSysRaw, scheduleExitCheck, track, textDecoder, post } from './rt.js';
 import process, { configureProcess, setArgv, cleanStack, NODE_VERSION } from './process-core.js';
 import { setupStdio } from './stdio.js';
 import { installIpc } from './ipc.js';
 import { installAsyncContext } from './async-context.js';
 import * as timers from './timers.js';
 import Module, { installEsmBridge, runMainCjs, runMainEsm, evalCjs } from './loader.js';
+import { stripSource } from './typescript.js';
 import { builtinExportNames, getBuiltin } from './builtins.js';
 import { Buffer } from '../node/buffer.js';
 import util from '../node/util.js';
@@ -16,7 +20,11 @@ import { Console } from '../node/misc.js';
 import http, { externalFetch } from '../node/http.js';
 import { isLocalHost, isHostService } from '../node/net.js';
 import { Readable } from '../node/stream.js';
-import { CTL, initThread, onThreadEvent } from '../node/worker_threads.js';
+import worker_threads, { CTL, initThread, onThreadEvent } from '../node/worker_threads.js';
+import { installWebGlobals } from './web-globals.js';
+
+/** Set by --localstorage-file (read lazily by the localStorage getter). */
+const webGlobalOpts = { localStorageFile: null };
 
 const nativeAddEventListener = globalThis.addEventListener.bind(globalThis);
 
@@ -53,6 +61,7 @@ function hideWorkerGlobals() {
 }
 
 function installGlobals() {
+  if (!polyfillsInstalled) throw new Error('owc: runtime polyfills missing');
   globalThis.__owc_nativeSetTimeout = globalThis.setTimeout.bind(globalThis);
   globalThis.__owc_nativeClearTimeout = globalThis.clearTimeout.bind(globalThis);
   globalThis.__owc_nativeFetch = globalThis.fetch.bind(globalThis);
@@ -74,12 +83,20 @@ function installGlobals() {
   g.require = undefined;
   try {
     Object.defineProperty(g, 'navigator', {
-      value: { hardwareConcurrency: navigator.hardwareConcurrency || 4, language: 'en-US', languages: ['en-US'], platform: 'linux', userAgent: `Node.js/${NODE_VERSION.slice(1, 3)}` },
+      value: { hardwareConcurrency: navigator.hardwareConcurrency || 4, language: 'en-US', languages: ['en-US'], platform: 'Linux x86_64', userAgent: `Node.js/${NODE_VERSION.slice(1, 3)}`, locks: worker_threads.locks },
       configurable: true,
       writable: true,
     });
   } catch {}
   g.fetch = owcFetch;
+  installWebGlobals(g, webGlobalOpts);
+  // process.loadEnvFile([path]) (Node 21.7+): like --env-file; existing variables win.
+  process.loadEnvFile = function loadEnvFile(path = './.env') {
+    const p = String(path instanceof URL ? decodeURIComponent(path.pathname) : path);
+    const abs = p.startsWith('/') ? p : (process.cwd() === '/' ? '' : process.cwd()) + '/' + p.replace(/^\.\//, '');
+    const text = textDecoder.decode(sysRaw('readFile', { path: abs }).bin);
+    for (const [k, v] of Object.entries(util.parseEnv(text))) if (!(k in process.env)) process.env[k] = v;
+  };
   // keep the process alive while WebAssembly compiles/instantiates
   for (const k of ['compile', 'instantiate', 'compileStreaming', 'instantiateStreaming']) {
     const orig = WebAssembly[k];
@@ -189,7 +206,8 @@ function installErrorHandlers() {
   });
 }
 
-function loadEnvFile(file) {
+function loadEnvFile(file, ifExists = false) {
+  if (ifExists && !sys('exists', { path: file.startsWith('/') ? file : process.cwd() + '/' + file })) return;
   try {
     const text = textDecoder.decode(sysRaw('readFile', { path: file.startsWith('/') ? file : process.cwd() + '/' + file }).bin);
     for (const line of text.split(/\r?\n/)) {
@@ -206,7 +224,7 @@ function loadEnvFile(file) {
   }
 }
 
-const OPTS_WITH_VALUE = new Set(['-e', '--eval', '-p', '--print', '-r', '--require', '--import', '--loader', '--experimental-loader', '--input-type', '-C', '--conditions', '--env-file', '--title', '--stack-size', '--max-old-space-size', '--inspect-port', '--watch-path', '--test-reporter', '--test-name-pattern', '--redirect-warnings', '--experimental-default-type']);
+const OPTS_WITH_VALUE = new Set(['-e', '--eval', '-p', '--print', '-r', '--require', '--import', '--loader', '--experimental-loader', '--input-type', '-C', '--conditions', '--env-file', '--env-file-if-exists', '--localstorage-file', '--title', '--stack-size', '--max-old-space-size', '--inspect-port', '--watch-path', '--test-reporter', '--test-name-pattern', '--redirect-warnings', '--experimental-default-type']);
 
 /** Split NODE_OPTIONS like Node: whitespace-separated, double quotes group, backslash escapes. */
 function splitNodeOptions(str) {
@@ -232,6 +250,31 @@ function splitNodeOptions(str) {
   }
   if (has || cur) out.push(cur);
   return out;
+}
+
+function tsEvalMode() {
+  return process.features.typescript === 'transform' ? 'transform' : 'strip';
+}
+
+/**
+ * `node -e`: like Node 23.6+, code that is not valid JavaScript is retried as TypeScript
+ * (`--input-type=commonjs-typescript` strips unconditionally).
+ */
+function evalWithTypeScriptFallback(code, inputType) {
+  if (inputType === 'commonjs-typescript') return evalCjs(stripSource(code, tsEvalMode()));
+  try {
+    return evalCjs(code);
+  } catch (e) {
+    if (!(e instanceof SyntaxError) || !process.features.typescript || inputType === 'commonjs') throw e;
+    let stripped;
+    try {
+      stripped = stripSource(code, tsEvalMode());
+    } catch {
+      throw e;
+    }
+    if (stripped === code) throw e;
+    return evalCjs(stripped);
+  }
 }
 
 function parseArgv(argv) {
@@ -274,8 +317,24 @@ function parseArgv(argv) {
       case '--input-type':
         o.inputType = val;
         break;
+      // TypeScript (Node 26: type stripping on by default)
+      case '--experimental-strip-types':
+        if (process.features.typescript === false) process.features.typescript = 'strip';
+        break;
+      case '--no-experimental-strip-types':
+        process.features.typescript = false;
+        break;
+      case '--experimental-transform-types':
+        process.features.typescript = 'transform';
+        break;
       case '--env-file':
         loadEnvFile(val);
+        break;
+      case '--env-file-if-exists':
+        loadEnvFile(val, true);
+        break;
+      case '--localstorage-file':
+        webGlobalOpts.localStorageFile = val;
         break;
       case '-v':
       case '--version':
@@ -413,6 +472,7 @@ function setupThread(d) {
     port,
     workerData: opts.workerData,
     resourceLimits: opts.resourceLimits,
+    name: opts.name ?? '',
     ctl,
     exit(code) {
       ctl('exit', { code });
@@ -507,7 +567,13 @@ async function boot(d) {
 
   if (d.thread) return runThread(d);
 
+  if (rt.config.typescript === false) process.features.typescript = false;
   const opts = parseArgv(d.init.argv);
+  if (process.features.typescript === 'transform') {
+    try {
+      hostSysRaw('tsMode', { mode: 'transform' });
+    } catch {}
+  }
   // NODE_OPTIONS: applied before the command line's own flags, and not part of process.execArgv.
   if (process.env.NODE_OPTIONS) {
     const env = parseArgv(['node', ...splitNodeOptions(process.env.NODE_OPTIONS), '--']);
@@ -532,8 +598,12 @@ async function boot(d) {
       const tmp = `/tmp/[eval-${process.pid}].mjs`;
       sys('writeFile', { path: tmp, flag: 'w' }, new TextEncoder().encode(opts.evalCode));
       await runMainEsm(tmp);
+    } else if (opts.inputType === 'module-typescript') {
+      const tmp = `/tmp/[eval-${process.pid}].mjs`;
+      sys('writeFile', { path: tmp, flag: 'w' }, new TextEncoder().encode(stripSource(opts.evalCode, tsEvalMode())));
+      await runMainEsm(tmp);
     } else {
-      const result = evalCjs(opts.evalCode);
+      const result = evalWithTypeScriptFallback(opts.evalCode, opts.inputType);
       if (opts.print) {
         const v = await result;
         process.stdout.write((typeof v === 'string' ? v : util.inspect(v, { colors: !!process.stdout.isTTY })) + '\n');

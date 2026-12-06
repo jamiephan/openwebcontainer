@@ -90,5 +90,9 @@ export const V4MAPPED = 2048;
 export const ALL = 256;
 export const NOTFOUND = 'ENOTFOUND';
 
-const dns = { lookup, resolve, resolve4, resolve6, reverse, lookupService, getServers, setServers, setDefaultResultOrder, getDefaultResultOrder, Resolver, promises, ADDRCONFIG, V4MAPPED, ALL, NOTFOUND };
+// c-ares error codes (Node's dns.NODATA, dns.SERVFAIL, ...).
+export const errorCodes = { NODATA: 'ENODATA', FORMERR: 'EFORMERR', SERVFAIL: 'ESERVFAIL', NOTFOUND: 'ENOTFOUND', NOTIMP: 'ENOTIMP', REFUSED: 'EREFUSED', BADQUERY: 'EBADQUERY', BADNAME: 'EBADNAME', BADFAMILY: 'EBADFAMILY', BADRESP: 'EBADRESP', CONNREFUSED: 'ECONNREFUSED', TIMEOUT: 'ETIMEOUT', EOF: 'EOF', FILE: 'EFILE', NOMEM: 'ENOMEM', DESTRUCTION: 'EDESTRUCTION', BADSTR: 'EBADSTR', BADFLAGS: 'EBADFLAGS', NONAME: 'ENONAME', BADHINTS: 'EBADHINTS', NOTINITIALIZED: 'ENOTINITIALIZED', LOADIPHLPAPI: 'ELOADIPHLPAPI', ADDRGETNETWORKPARAMS: 'EADDRGETNETWORKPARAMS', CANCELLED: 'ECANCELLED' };
+Object.assign(promises, errorCodes, { getDefaultResultOrder });
+
+const dns = { lookup, resolve, resolve4, resolve6, reverse, lookupService, getServers, setServers, setDefaultResultOrder, getDefaultResultOrder, Resolver, promises, ADDRCONFIG, V4MAPPED, ALL, ...errorCodes };
 export default dns;

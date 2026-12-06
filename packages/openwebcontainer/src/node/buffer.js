@@ -96,6 +96,16 @@ export function isAscii(input) {
   for (let i = 0; i < b.length; i++) if (b[i] > 127) return false;
   return true;
 }
+/** Node 23.7+: whether every code unit of `input` (a string) is Latin-1 (<= 0xFF). */
+export function isLatin1(input) {
+  if (typeof input !== 'string') {
+    const e = new TypeError(`The "input" argument must be of type string. Received ${input === null ? 'null' : typeof input === 'object' ? `an instance of ${input.constructor?.name ?? 'Object'}` : `type ${typeof input}`}`);
+    e.code = 'ERR_INVALID_ARG_TYPE';
+    throw e;
+  }
+  // eslint-disable-next-line no-control-regex
+  return !/[^\u0000-\u00ff]/.test(input);
+}
 export function transcode(source, from, to) {
   return B.from(B.from(source).toString(from), to);
 }
@@ -103,5 +113,6 @@ export function resolveObjectURL() {
   return undefined;
 }
 
-const buffer = { Buffer, SlowBuffer, kMaxLength, kStringMaxLength, INSPECT_MAX_BYTES, constants, Blob, File, atob, btoa, isUtf8, isAscii, transcode, resolveObjectURL };
+// SlowBuffer was removed in Node 25 (DEP0030); the named export stays for internal callers.
+const buffer = { Buffer, kMaxLength, kStringMaxLength, INSPECT_MAX_BYTES, constants, Blob, File, atob, btoa, isUtf8, isAscii, isLatin1, transcode, resolveObjectURL };
 export default buffer;

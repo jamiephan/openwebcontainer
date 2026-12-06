@@ -5,3 +5,5 @@ packages/openwebcontainer/wasm/
 .wrangler/
 *.log
 .claude/
+# Test fixture: TypeScript under node_modules must be rejected like Node does
+!tests/e2e/compat/typescript/node_modules/

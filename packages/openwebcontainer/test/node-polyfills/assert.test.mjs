@@ -334,8 +334,9 @@ test('module shape: callable, strict identity, named exports', () => {
   nodeAssert.equal(new ourAssert.Assert({ strict: false }).equal, ourAssert.Assert.prototype.equal);
 });
 
-test('CallTracker', () => {
-  const tracker = new ourAssert.CallTracker();
+test('CallTracker (internal; removed from assert in Node 26)', () => {
+  nodeAssert.equal(ourAssert.CallTracker, undefined);
+  const tracker = new ourNamed.CallTracker();
   const fn = tracker.calls((x) => x * 2, 2);
   nodeAssert.equal(fn(2), 4);
   nodeAssert.throws(() => tracker.verify(), { code: 'ERR_ASSERTION' });

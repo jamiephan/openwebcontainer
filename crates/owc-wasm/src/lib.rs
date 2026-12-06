@@ -286,6 +286,17 @@ impl OwcKernel {
         obj.into()
     }
 
+    /// Serve an `fs` module from embedder-supplied source (type-stripped TypeScript).
+    #[wasm_bindgen(js_name = serveModuleSource)]
+    pub fn serve_module_source(&self, base: String, rest: String, query: String, source: String) -> JsValue {
+        let r = self.k.serve_module_source(&base, &rest, &query, &source);
+        let obj = js_sys::Object::new();
+        let _ = Reflect::set(&obj, &"status".into(), &r.status.into());
+        let _ = Reflect::set(&obj, &"contentType".into(), &r.content_type.into());
+        let _ = Reflect::set(&obj, &"body".into(), &bytes(&r.body));
+        obj.into()
+    }
+
     #[wasm_bindgen(js_name = httpRequest)]
     pub fn http_request(&self, req: u32, port: u16, method: String, path: String, headers_json: String, body: &[u8]) {
         let headers: Vec<(String, String)> = serde_json::from_str(&headers_json).unwrap_or_default();

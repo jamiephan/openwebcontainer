@@ -10,5 +10,7 @@
   { "name": "http header objects and ES5 fs streams", "dir": "http-headers-fs-streams", "cmd": "node hdr.js" },
   { "name": "fs.watch events", "dir": "fs-watch", "cmd": "node watch.js" },
   { "name": "node:wasi preview1 (Rust std program)", "dir": "wasi", "cmd": "node run.cjs 2>/dev/null" },
-  { "name": "worker_threads", "dir": "worker-threads", "cmd": "node main.cjs" }
+  { "name": "worker_threads", "dir": "worker-threads", "cmd": "node main.cjs" },
+  { "name": "TypeScript type stripping (.ts/.mts/.cts, errors, node -e)", "dir": "typescript", "cmd": "node main.ts && node --no-warnings req.cts && node -e 'const n: number = 5; console.log(n * 2)'" },
+  { "name": "node:sqlite (DatabaseSync, UDFs, sessions, WAL, backup)", "dir": "sqlite", "cmd": "node sqlite.cjs" }
 ]

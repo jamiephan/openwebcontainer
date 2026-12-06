@@ -1,0 +1,348 @@
+keys: [
+  'Database',
+  'DatabaseSync',
+  'Session',
+  'Statement',
+  'StatementSync',
+  'backup',
+  'constants'
+]
+constants: [
+  'SQLITE_ALTER_TABLE',
+  'SQLITE_ANALYZE',
+  'SQLITE_ATTACH',
+  'SQLITE_CHANGESET_ABORT',
+  'SQLITE_CHANGESET_CONFLICT',
+  'SQLITE_CHANGESET_CONSTRAINT',
+  'SQLITE_CHANGESET_DATA',
+  'SQLITE_CHANGESET_FOREIGN_KEY',
+  'SQLITE_CHANGESET_NOTFOUND',
+  'SQLITE_CHANGESET_OMIT',
+  'SQLITE_CHANGESET_REPLACE',
+  'SQLITE_COPY',
+  45
+]
+ctor-proto: [
+  'all',
+  'close',
+  'columns',
+  'constructor',
+  'get',
+  'iterate',
+  'resetStats',
+  'run',
+  'setAllowBareNamedParameters',
+  'setAllowUnknownNamedParameters',
+  'setReadBigInts',
+  'setReturnArrays',
+  'stat'
+]
+new StatementSync: THROW Error {
+  code: 'ERR_ILLEGAL_CONSTRUCTOR',
+  errcode: undefined,
+  errstr: undefined,
+  message: 'Illegal constructor'
+}
+no new: THROW TypeError {
+  code: 'ERR_CONSTRUCT_CALL_REQUIRED',
+  errcode: undefined,
+  errstr: undefined,
+  message: 'Cannot call constructor without `new`'
+}
+bad path: THROW TypeError {
+  code: 'ERR_INVALID_ARG_TYPE',
+  errcode: undefined,
+  errstr: undefined,
+  message: 'The "path" argument must be a string, Uint8Array, or URL without null bytes.'
+}
+isOpen: [ true, false ]
+exec: undefined
+run: { changes: 1, lastInsertRowid: 1 }
+run2: { changes: 1, lastInsertRowid: 2 }
+run3: { changes: 1, lastInsertRowid: 3 }
+sourceSQL: [
+  'INSERT INTO t (name, n, b, big) VALUES (?, ?, ?, ?)',
+  "INSERT INTO t (name, n, b, big) VALUES ('c', 3.0, x'6869', 42)"
+]
+all: THROW RangeError {
+  code: 'ERR_OUT_OF_RANGE',
+  errcode: undefined,
+  errstr: undefined,
+  message: 'Value is too large to be represented as a JavaScript number: 9007199254740993'
+}
+get: [Object: null prototype] { id: 2, name: 'b', n: null, b: null, big: 5 }
+get none: undefined
+bigint read error: THROW RangeError {
+  code: 'ERR_OUT_OF_RANGE',
+  errcode: undefined,
+  errstr: undefined,
+  message: 'Value is too large to be represented as a JavaScript number: 9007199254740993'
+}
+readBigInts: [
+  [Object: null prototype] { id: 1n, big: 9007199254740993n },
+  [Object: null prototype] { id: 2n, big: 5n },
+  [Object: null prototype] { id: 3n, big: 42n }
+]
+returnArrays: [ [ 1, 'a' ], [ 2, 'b' ], [ 3, 'c' ] ]
+blob read: [Object: null prototype] { b: Uint8Array(3) [ 1, 2, 3 ] }
+named: [Object: null prototype] { a: 1, b: 2, c: 3 }
+named-bare-off: THROW Error {
+  code: 'ERR_INVALID_STATE',
+  errcode: undefined,
+  errstr: undefined,
+  message: "Unknown named parameter 'a'"
+}
+named-unknown: THROW Error {
+  code: 'ERR_INVALID_STATE',
+  errcode: undefined,
+  errstr: undefined,
+  message: "Unknown named parameter 'zz'"
+}
+named-unknown-allowed: [Object: null prototype] { a: 1 }
+named+positional: [Object: null prototype] { a: 1, b: 2 }
+bad bind: [Object: null prototype] { '?': null }
+bad bind type: THROW TypeError {
+  code: 'ERR_INVALID_ARG_TYPE',
+  errcode: undefined,
+  errstr: undefined,
+  message: 'Provided value cannot be bound to SQLite parameter 1.'
+}
+bind undefined: [Object: null prototype] { x: null }
+bind bool: [Object: null prototype] { x: 1 }
+bind too big: THROW TypeError {
+  code: 'ERR_INVALID_ARG_VALUE',
+  errcode: undefined,
+  errstr: undefined,
+  message: 'BigInt value is too large to bind.'
+}
+bind float: [Object: null prototype] { x: 1, t: 'real' }
+bind nan: [Object: null prototype] { x: null }
+too many: THROW Error {
+  code: 'ERR_SQLITE_ERROR',
+  errcode: 25,
+  errstr: 'column index out of range',
+  message: 'column index out of range'
+}
+unicode: [Object: null prototype] { x: 'héllo 😀', n: 7 }
+columns: [
+  [Object: null prototype] {
+    column: 'id',
+    database: 'main',
+    name: 'id',
+    table: 't',
+    type: 'INTEGER'
+  },
+  [Object: null prototype] {
+    column: 'name',
+    database: 'main',
+    name: 'nm',
+    table: 't',
+    type: 'TEXT'
+  },
+  [Object: null prototype] {
+    column: null,
+    database: null,
+    name: 'two',
+    table: null,
+    type: null
+  }
+]
+iterate: [
+  [Object: null prototype] { id: 1 },
+  [Object: null prototype] { id: 2 },
+  [Object: null prototype] { id: 3 }
+]
+iterate proto: [ '[object Iterator]', 'function', 'function', true ]
+iterate early return: 3
+syntax err: THROW Error {
+  code: 'ERR_SQLITE_ERROR',
+  errcode: 1,
+  errstr: 'SQL logic error',
+  message: 'near "SELEC": syntax error'
+}
+exec err: THROW Error {
+  code: 'ERR_SQLITE_ERROR',
+  errcode: 1,
+  errstr: 'SQL logic error',
+  message: 'no such table: nope'
+}
+constraint: THROW Error {
+  code: 'ERR_SQLITE_ERROR',
+  errcode: 2067,
+  errstr: 'constraint failed',
+  message: 'UNIQUE constraint failed: u.x'
+}
+fk default: [Object: null prototype] { foreign_keys: 1 }
+fk enforced: THROW Error {
+  code: 'ERR_SQLITE_ERROR',
+  errcode: 787,
+  errstr: 'constraint failed',
+  message: 'FOREIGN KEY constraint failed'
+}
+dqs: THROW Error {
+  code: 'ERR_SQLITE_ERROR',
+  errcode: 1,
+  errstr: 'SQL logic error',
+  message: 'no such column: "hello" - should this be a string literal in single-quotes?'
+}
+function: [Object: null prototype] { v: 42 }
+function opts: [Object: null prototype] { v: 'a-1-2.5' }
+function throws: THROW Error {
+  code: undefined,
+  errcode: undefined,
+  errstr: undefined,
+  message: 'nope'
+}
+function bigint: [Object: null prototype] { v: 5 }
+function blob: [Object: null prototype] { v: 2 }
+function ret bad: THROW Error {
+  code: 'ERR_SQLITE_ERROR',
+  errcode: 1,
+  errstr: 'SQL logic error',
+  message: 'Returned JavaScript value cannot be converted to a SQLite value'
+}
+function ret promise: THROW Error {
+  code: 'ERR_SQLITE_ERROR',
+  errcode: 1,
+  errstr: 'SQL logic error',
+  message: 'Asynchronous user-defined functions are not supported'
+}
+function arg range: THROW RangeError {
+  code: 'ERR_OUT_OF_RANGE',
+  errcode: undefined,
+  errstr: undefined,
+  message: 'Value is too large to be represented as a JavaScript number: 9007199254740993'
+}
+function wrong argc: THROW Error {
+  code: 'ERR_SQLITE_ERROR',
+  errcode: 1,
+  errstr: 'SQL logic error',
+  message: 'wrong number of arguments to function two()'
+}
+aggregate: [Object: null prototype] { v: 6 }
+aggregate result: [Object: null prototype] { v: 2 }
+aggregate empty: [Object: null prototype] { v: 0 }
+aggregate group: [
+  [Object: null prototype] { g: 0, v: 2 },
+  [Object: null prototype] { g: 1, v: 4 }
+]
+window: [
+  [Object: null prototype] { id: 1, v: 1 },
+  [Object: null prototype] { id: 2, v: 3 },
+  [Object: null prototype] { id: 3, v: 5 }
+]
+transaction: [ true, false ]
+location: [ null, null ]
+tagstore: [
+  'object',
+  [Object: null prototype] { one: 1 },
+  [
+    [Object: null prototype] { id: 1 },
+    [Object: null prototype] { id: 2 }
+  ],
+  2,
+  1000
+]
+limits: [
+  1000000000,
+  100,
+  [
+    'length',
+    'sqlLength',
+    'column',
+    'exprDepth',
+    'compoundSelect',
+    'vdbeOp',
+    'functionArg',
+    'attach',
+    'likePatternLength',
+    'variableNumber',
+    'triggerDepth'
+  ]
+]
+stat: THROW RangeError {
+  code: 'ERR_OUT_OF_RANGE',
+  errcode: undefined,
+  errstr: undefined,
+  message: 'Value is too large to be represented as a JavaScript number: 9007199254740993'
+}
+stmt close: THROW Error {
+  code: 'ERR_INVALID_STATE',
+  errcode: undefined,
+  errstr: undefined,
+  message: 'statement has been finalized'
+}
+session: THROW Error {
+  code: 'ERR_SQLITE_ERROR',
+  errcode: 18,
+  errstr: 'string or blob too big',
+  message: 'string or blob too big'
+}
+authorizer: THROW Error {
+  code: 'ERR_SQLITE_ERROR',
+  errcode: 23,
+  errstr: 'authorization denied',
+  message: 'not authorized'
+}
+close: false
+closed use: THROW Error {
+  code: 'ERR_INVALID_STATE',
+  errcode: undefined,
+  errstr: undefined,
+  message: 'database is not open'
+}
+closed twice: THROW Error {
+  code: 'ERR_INVALID_STATE',
+  errcode: undefined,
+  errstr: undefined,
+  message: 'database is not open'
+}
+stmt after close: THROW Error {
+  code: 'ERR_INVALID_STATE',
+  errcode: undefined,
+  errstr: undefined,
+  message: 'statement has been finalized'
+}
+file create: true
+location file: './data/test.db'
+file reopen: [ [Object: null prototype] { v: 'persist' } ]
+relative path: [ './rel.db', true ]
+readonly: THROW Error {
+  code: 'ERR_SQLITE_ERROR',
+  errcode: 8,
+  errstr: 'attempt to write a readonly database',
+  message: 'attempt to write a readonly database'
+}
+open false: [ false, true ]
+open twice: THROW Error {
+  code: 'ERR_INVALID_STATE',
+  errcode: undefined,
+  errstr: undefined,
+  message: 'database is already open'
+}
+missing dir: THROW Error {
+  code: 'ERR_SQLITE_ERROR',
+  errcode: 14,
+  errstr: 'unable to open database file',
+  message: 'unable to open database file'
+}
+wal: [
+  [Object: null prototype] { journal_mode: 'wal' },
+  [ [Object: null prototype] { x: 1 } ],
+  [ 'rel.db', 'test.db', 'wal.db', 'wal.db-shm', 'wal.db-wal' ],
+  [ 'rel.db', 'test.db', 'wal.db' ]
+]
+two connections: [ [Object: null prototype] { x: 1 } ]
+big data: [ [Object: null prototype] { n: 5000, l: 1018890 }, true ]
+opts: [ [ 0n ], [ 'x', 1n ] ]
+bad opt: THROW TypeError {
+  code: 'ERR_INVALID_ARG_TYPE',
+  errcode: undefined,
+  errstr: undefined,
+  message: 'The "options.readOnly" argument must be a boolean.'
+}
+dispose: false
+serialize: [ true, true, [ [Object: null prototype] { x: 7 } ] ]
+stmt inspect: [ '[object Object]', '[object Object]' ]
+names: [ 'Database', 'Statement', true, true, 0 ]
+backup: 2 [ [Object: null prototype] { v: 'persist' } ]

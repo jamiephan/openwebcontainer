@@ -127,7 +127,7 @@ function areLinesEqual(actual, expected, checkCommaDisparity) {
   return false;
 }
 
-function myersDiff(actual, expected, checkCommaDisparity = false) {
+export function myersDiff(actual, expected, checkCommaDisparity = false) {
   const actualLength = actual.length;
   const expectedLength = expected.length;
   const max = actualLength + expectedLength;
@@ -867,7 +867,7 @@ export function doesNotMatch(string, regexp, message) {
 }
 
 // ---------------------------------------------------------------------------
-// CallTracker (deprecated in Node 20, still present)
+// CallTracker (deprecated in Node 20, removed from `assert` in Node 26; kept for internal use)
 // ---------------------------------------------------------------------------
 const noop = () => {};
 export class CallTracker {
@@ -991,7 +991,6 @@ export const ok = assert;
 assert.ok = assert;
 Object.assign(assert, methods);
 assert.AssertionError = AssertionError;
-assert.CallTracker = CallTracker;
 
 export function strict(...args) {
   innerOk(strict, args.length, ...args);

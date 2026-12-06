@@ -36,8 +36,8 @@ pub type Chan = u32;
 pub type Env = BTreeMap<String, String>;
 pub type NativeMain = fn(Ctx) -> LocalBoxFuture<'static, i32>;
 
-pub const NODE_VERSION: &str = "v22.22.0";
-pub const NPM_VERSION: &str = "10.8.2";
+pub const NODE_VERSION: &str = "v26.14.0";
+pub const NPM_VERSION: &str = "11.21.3"; // bundled with Node 26.14.0
 pub const BUILTIN_MARKER: &str = "#!/usr/bin/env -S owc-builtin ";
 
 // ---------------------------------------------------------------------------

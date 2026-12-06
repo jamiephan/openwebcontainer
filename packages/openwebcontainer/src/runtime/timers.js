@@ -211,12 +211,6 @@ const timers = {
   promises,
   Timeout,
   Immediate,
-  active(t) {
-    t?.refresh?.();
-  },
-  unenroll(t) {
-    clearTimeout(t);
-  },
-  enroll() {},
+  // timers.active/enroll/unenroll/_unrefActive were removed in Node 25 (DEP0095, DEP0096, DEP0126, DEP0127).
 };
 export default timers;

@@ -68,6 +68,7 @@ pub const BUILTINS: &[&str] = &[
     "http2",
     "https",
     "inspector",
+    "inspector/promises",
     "module",
     "net",
     "os",
@@ -102,13 +103,23 @@ pub const BUILTINS: &[&str] = &[
     "zlib",
     "test",
     "sqlite",
+    "sea",
+    "ffi",
+    "test/reporters",
 ];
+
+/// TypeScript sources whose types Node (23.6+) strips before running; declaration files excluded.
+pub fn is_typescript(file: &str) -> bool {
+    [".ts", ".mts", ".cts"].iter().any(|e| file.ends_with(e))
+        && ![".d.ts", ".d.mts", ".d.cts"].iter().any(|e| file.ends_with(e))
+}
 
 pub fn is_builtin(spec: &str) -> Option<String> {
     if let Some(rest) = spec.strip_prefix("node:") {
         return Some(rest.to_string());
     }
-    if BUILTINS.contains(&spec) && spec != "test" && spec != "sqlite" {
+    // node:-only builtins (Node 26: test, test/reporters, sqlite, sea, ffi)
+    if BUILTINS.contains(&spec) && !matches!(spec, "test" | "test/reporters" | "sqlite" | "sea" | "ffi") {
         return Some(spec.to_string());
     }
     None
@@ -168,8 +179,8 @@ impl Resolver {
     pub fn format_of(&self, vfs: &Vfs, file: &str) -> Format {
         let ext = path::extname(file);
         match ext.as_str() {
-            ".mjs" => Format::Module,
-            ".cjs" => Format::Commonjs,
+            ".mjs" | ".mts" => Format::Module,
+            ".cjs" | ".cts" => Format::Commonjs,
             ".json" => Format::Json,
             ".wasm" => Format::Wasm,
             ".node" => Format::Addon,
@@ -180,7 +191,9 @@ impl Resolver {
                 match ty.as_deref() {
                     Some("module") => Format::Module,
                     Some("commonjs") => Format::Commonjs,
-                    _ if ext == ".js" || ext.is_empty() => Format::Ambiguous,
+                    // Like Node 22.7+/26, `.js` and (type-stripped) `.ts` without a `type` field
+                    // are syntax-detected.
+                    _ if ext == ".js" || ext == ".ts" || ext.is_empty() => Format::Ambiguous,
                     _ => Format::Commonjs,
                 }
             }

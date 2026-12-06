@@ -5,13 +5,15 @@ import EventEmitter from './events.js';
 import { Readable, Writable } from './stream.js';
 import { sys, sysRaw, msg, on, ref, unref, macrotask } from '../runtime/rt.js';
 import process from '../runtime/process-core.js';
+import { globWalk } from './_glob.js';
 
 export const constants = {
   UV_FS_SYMLINK_DIR: 1, UV_FS_SYMLINK_JUNCTION: 2, O_RDONLY: 0, O_WRONLY: 1, O_RDWR: 2,
   UV_DIRENT_UNKNOWN: 0, UV_DIRENT_FILE: 1, UV_DIRENT_DIR: 2, UV_DIRENT_LINK: 3, UV_DIRENT_FIFO: 4,
   UV_DIRENT_SOCKET: 5, UV_DIRENT_CHAR: 6, UV_DIRENT_BLOCK: 7, S_IFMT: 61440, S_IFREG: 32768,
   S_IFDIR: 16384, S_IFCHR: 8192, S_IFBLK: 24576, S_IFIFO: 4096, S_IFLNK: 40960, S_IFSOCK: 49152,
-  O_CREAT: 64, O_EXCL: 128, UV_FS_O_FILEMAP: 0, O_NOCTTY: 256, O_TRUNC: 512, O_APPEND: 1024,
+  O_CREAT: 64, O_EXCL: 128, UV_FS_O_FILEMAP: 0, UV_FS_O_RANDOM: 0, UV_FS_O_SEQUENTIAL: 0,
+  UV_FS_O_SHORT_LIVED: 0, UV_FS_O_TEMPORARY: 0, O_NOCTTY: 256, O_TRUNC: 512, O_APPEND: 1024,
   O_DIRECTORY: 65536, O_NOATIME: 262144, O_NOFOLLOW: 131072, O_SYNC: 1052672, O_DSYNC: 4096,
   O_DIRECT: 16384, O_NONBLOCK: 2048, S_IRWXU: 448, S_IRUSR: 256, S_IWUSR: 128, S_IXUSR: 64,
   S_IRWXG: 56, S_IRGRP: 32, S_IWGRP: 16, S_IXGRP: 8, S_IRWXO: 7, S_IROTH: 4, S_IWOTH: 2, S_IXOTH: 1,
@@ -118,8 +120,7 @@ function bigintStats(s) {
 export class Dirent {
   constructor(name, type, dir) {
     this.name = name;
-    this.parentPath = dir;
-    this.path = dir;
+    this.parentPath = dir; // dirent.path was removed in Node 24 (DEP0178)
     this._type = type;
   }
   isFile() { return this._type === 1; }
@@ -232,6 +233,66 @@ export function mkdirSync(p, opts) {
 
 export function mkdtempSync(prefix) {
   return sys('mkdtemp', { prefix: toPath(prefix) });
+}
+
+function tempSuffix() {
+  const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  const r = new Uint8Array(6);
+  globalThis.crypto.getRandomValues(r);
+  return [...r].map((x) => chars[x % chars.length]).join('');
+}
+
+/** Node 26: create and open (`wx`, 0o600) a uniquely named file. Returns `{ path, fd }`. */
+export function mkstempSync(prefix) {
+  const base = toPath(prefix, 'prefix');
+  for (let i = 0; ; i++) {
+    const path = base + tempSuffix();
+    try {
+      return { path, fd: openSync(path, 'wx', 0o600) };
+    } catch (e) {
+      if (e.code !== 'EEXIST' || i > 100) throw e;
+    }
+  }
+}
+
+/** Node 24.4+: mkdtemp whose result removes the directory on `using` disposal / `remove()`. */
+export function mkdtempDisposableSync(prefix, options) {
+  const path = mkdtempSync(prefix, options);
+  const remove = () => rmSync(path, { recursive: true, force: true });
+  return { path, remove, [Symbol.dispose]: remove };
+}
+
+export function openAsBlobSync(p, options = {}) {
+  return new Blob([readFileSync(p)], { type: options?.type ?? '' });
+}
+export function openAsBlob(p, options) {
+  try {
+    return Promise.resolve(openAsBlobSync(p, options));
+  } catch (e) {
+    return Promise.reject(e);
+  }
+}
+
+function globReaddir(dir) {
+  try {
+    return sys('readdir', { path: dir });
+  } catch {
+    return null;
+  }
+}
+/** fs.globSync(pattern[, { cwd, exclude, withFileTypes }]) — stable in Node 24. */
+export function globSync(pattern, options = {}) {
+  return globWalk(globReaddir, pattern, options, process.cwd(), (name, type, dir) => new Dirent(name, type, dir));
+}
+export function glob(pattern, options, cb) {
+  if (typeof options === 'function') [cb, options] = [options, {}];
+  let r;
+  try {
+    r = globSync(pattern, options);
+  } catch (e) {
+    return process.nextTick(cb, e);
+  }
+  process.nextTick(cb, null, r);
 }
 
 export function rmdirSync(p, opts) {
@@ -651,6 +712,7 @@ function destroyStream(err, cb) {
   cb(err);
 }
 
+export { ReadStream as FileReadStream, WriteStream as FileWriteStream };
 export function ReadStream(path, opts) {
   if (!(this instanceof ReadStream)) return new ReadStream(path, opts);
   if (typeof opts === 'string') opts = { encoding: opts };
@@ -972,12 +1034,28 @@ export const promises = {
       },
     };
   },
+  glob(pattern, options) {
+    const list = globSync(pattern, options);
+    return (async function* () {
+      yield* list;
+    })();
+  },
+  mkstemp: promisify((prefix) => {
+    const { path, fd } = mkstempSync(prefix);
+    return Object.assign(Object.create(null), { path, handle: new FileHandle(fd) });
+  }),
+  mkdtempDisposable: promisify((prefix, options) => {
+    const path = mkdtempSync(prefix, options);
+    const remove = async () => rmSync(path, { recursive: true, force: true });
+    return Object.assign(Object.create(null), { path, remove, [Symbol.asyncDispose]: remove });
+  }),
   constants,
   FileHandle,
 };
 
+// fs.F_OK/R_OK/W_OK/X_OK were removed from the module in Node 24 (DEP0176); use fs.constants.
 const fs = {
-  constants, F_OK, R_OK, W_OK, X_OK, Stats, Dirent, Dir, ReadStream, WriteStream, FSWatcher, FileHandle,
+  constants, Stats, Dirent, Dir, ReadStream, WriteStream, FSWatcher, FileHandle,
   existsSync, statSync, lstatSync, accessSync, readFileSync, writeFileSync, appendFileSync, readdirSync,
   mkdirSync, mkdtempSync, rmdirSync, rmSync, unlinkSync, renameSync, copyFileSync, cpSync, symlinkSync,
   readlinkSync, linkSync, realpathSync, chmodSync, lchmodSync, chownSync, lchownSync, fchownSync,
@@ -987,5 +1065,8 @@ const fs = {
   rename, copyFile, cp, symlink, readlink, link, realpath, chmod, lchmod, chown, lchown, fchown, fchmod,
   utimes, lutimes, futimes, truncate, ftruncate, open, close, fsync, fdatasync, opendir, statfs, writev,
   readv, exists, read, write, createReadStream, createWriteStream, watch, watchFile, unwatchFile, promises,
+  glob, globSync, mkstempSync, mkdtempDisposableSync, openAsBlob, openAsBlobSync,
+  mkstemp: callbackify(mkstempSync),
+  FileReadStream: ReadStream, FileWriteStream: WriteStream,
 };
 export default fs;

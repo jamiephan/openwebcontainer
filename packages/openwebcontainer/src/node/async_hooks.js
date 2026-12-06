@@ -90,6 +90,26 @@ export class AsyncLocalStorage {
     ctx.frame = frame;
   }
 
+  /**
+   * Node 26: enter `store` until the returned scope is disposed (`using scope = als.withScope(v)`),
+   * then restore this storage's previous value; other storages are left as they are.
+   */
+  withScope(store) {
+    const had = ctx.frame.has(this);
+    const prev = ctx.frame.get(this);
+    this.enterWith(store);
+    let done = false;
+    const restore = () => {
+      if (done) return;
+      done = true;
+      const frame = new Map(ctx.frame);
+      if (had) frame.set(this, prev);
+      else frame.delete(this);
+      ctx.frame = frame;
+    };
+    return { [Symbol.dispose]: restore };
+  }
+
   run(store, callback, ...args) {
     this.#enabled = true;
     const frame = new Map(ctx.frame);

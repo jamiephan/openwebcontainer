@@ -74,6 +74,7 @@ shared buffer are streamed in chunks (`{t:'more'}` handshake).
 |---|---|
 | fs | `stat exists access readFile writeFile readdir mkdir rmdir unlink rm rename copyFile cp symlink readlink link realpath chmod utimes truncate mkdtemp open close read write fstat ftruncate watch unwatch` |
 | modules | `resolve loadCjs registerBuiltins rewriteCjs` |
+| host (`hostSys`, answered by the host page) | `stripTypes tsMode loadAsset` |
 | process | `spawn spawnSync kill chdir signals ttyRaw ttySize ps sleep exit info` |
 | net | `listen unlisten connect` |
 
@@ -104,7 +105,17 @@ Deferred syscalls are what make `execSync`/`spawnSync` work: the parent worker s
     export const name = __m.name …` with names from `analyze_cjs` (re-exports followed);
   * for builtins: facade over `__owc_builtin(name)` with export names registered by the runtime;
   * JSON as `application/json` (Node requires `with { type: 'json' }`).
-* Ambiguous `.js` (no `"type"`) is syntax-detected like Node 22.
+* Ambiguous `.js` and `.ts` (no `"type"`) are syntax-detected like Node 22.7+/26.
+* **TypeScript** (Node 26 strips types by default; `src/typescript.js`, `runtime/typescript.js`):
+  `.ts`/`.mts`/`.cts` get their types stripped by amaro, Node's own stripper (SWC compiled to
+  WebAssembly). amaro is loaded on demand on the host page, from the VFS (`node_modules/amaro`) or
+  from `typescript.amaroUrl`. `require()` asks for stripping with a **host syscall** (`hostSys`): it
+  uses the same frame and Atomics wait as `sys`, but the host page answers it asynchronously
+  instead of the kernel. The kernel's `loadCjs` returns TS sources untouched, so the runtime
+  strips first and then applies the CommonJS rewrite. For ES modules, the host handles the Service
+  Worker's request for a `.ts` file: it strips the source and passes the result to
+  `serveModuleSource`, which applies the usual ESM rewrite or CJS facade. TypeScript under
+  `node_modules` is rejected (`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`), as in Node.
 * **`require(esm)`** (Node 22.12+ semantics): browsers can only load ES modules asynchronously, so
   an ES module reached through `require()` is parsed with acorn (`runtime/require-esm.js`) and
   turned into a synchronous function: static imports are hoisted and loaded with ESM `import`
@@ -116,8 +127,18 @@ Deferred syscalls are what make `execSync`/`spawnSync` work: the parent worker s
 * **Loader hooks**: a patched `Module._resolveFilename` and handlers registered in
   `Module._extensions` (by longest extension, e.g. `.ts`) are honoured, so tsx, ts-node,
   `@babel/register` and pirates-based hooks work for CommonJS. `NODE_OPTIONS` `--require` /
-  `--import` are applied before the command line's own flags. ESM loader hooks
-  (`module.register`) are accepted but not executed.
+  `--import` are applied before the command line's own flags. Synchronous hooks from
+  `module.registerHooks()` (Node 23.5+) run for `require()`, using Node's chaining and
+  `shortCircuit` rules. ESM loader hooks (`module.register`) are accepted but not executed.
+* **`node:sqlite`** (`node/sqlite.js`, `node/_sqlite_wasm.js`) uses the official SQLite build
+  (`sqlite3.wasm` from `@sqlite.org/sqlite-wasm`, shipped as `owc-sqlite3.wasm`). Its JS glue is
+  asynchronous, but `new DatabaseSync()` is not, so the glue is skipped. Instead, the runtime
+  provides the module's 36 POSIX/WASI imports (`openat`, `fd_read`, `fstat64`, `fcntl`, `mmap`, …)
+  on top of the container's synchronous `fs`. SQLite's own `unix` VFS (set as the default, which
+  enables WAL) then reads and writes real VFS files. The first database open fetches the wasm with
+  the `loadAsset` host syscall (the host caches it for the page), and the worker compiles it
+  synchronously. C callbacks (user-defined functions, authorizer, changeset conflict handlers) go
+  into the module's function table through small generated wasm thunks.
 * Dynamic `import()` accepts `file:` URLs and query strings (`./config.js?t=…` gives a fresh
   instance, like Node).
 

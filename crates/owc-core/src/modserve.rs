@@ -25,14 +25,17 @@ pub struct ModResponse {
 }
 
 /// Prepare a resolved file for `require()`: returns (format, source).
-pub fn prepare_for_require(_path: &str, format: Format, src: &[u8]) -> (&'static str, String) {
+pub fn prepare_for_require(path: &str, format: Format, src: &[u8]) -> (&'static str, String) {
     let text = String::from_utf8_lossy(src);
     match format {
         Format::Json => ("json", text.into_owned()),
-        // ES modules: the runtime transforms them for require(esm) (Node 22 semantics).
+        // ES modules: the runtime transforms them for require(esm) (Node 22.12+ semantics).
         Format::Module => ("module", text.into_owned()),
         Format::Wasm => ("wasm", String::new()),
         Format::Ambiguous if is_esm_source(&text) => ("module", text.into_owned()),
+        // TypeScript is returned untouched: the runtime strips the types first and then applies
+        // the CommonJS rewrite itself (the JS lexer must not see type syntax).
+        _ if crate::resolve::is_typescript(path) => ("commonjs", text.into_owned()),
         _ => ("commonjs", jsmod::rewrite_cjs(&text)),
     }
 }
@@ -165,12 +168,26 @@ fn named_exports(names: &[String]) -> String {
 impl Kernel {
     /// Collect CJS export names for `file`, following re-exports.
     fn cjs_export_names(&self, file: &str, seen: &mut HashSet<String>, depth: usize) -> Vec<String> {
+        self.cjs_export_names_with(file, None, seen, depth)
+    }
+
+    /// As [`Self::cjs_export_names`]; `source` replaces the file's contents (type-stripped TS).
+    fn cjs_export_names_with(
+        &self,
+        file: &str,
+        source: Option<&str>,
+        seen: &mut HashSet<String>,
+        depth: usize,
+    ) -> Vec<String> {
         if depth > 8 || !seen.insert(file.to_string()) {
             return vec![];
         }
-        let src = match self.vfs().read_file(file) {
-            Ok(d) => String::from_utf8_lossy(d).into_owned(),
-            Err(_) => return vec![],
+        let src = match source {
+            Some(s) => s.to_string(),
+            None => match self.vfs().read_file(file) {
+                Ok(d) => String::from_utf8_lossy(d).into_owned(),
+                Err(_) => return vec![],
+            },
         };
         if path::extname(file) == ".json" {
             return serde_json::from_str::<serde_json::Value>(&src)
@@ -201,6 +218,17 @@ impl Kernel {
     /// Serve `kind` (`fs`, `builtin`, `missing`) module `rest` for the Service Worker.
     /// `base` is the URL prefix for this container, e.g. `/__owc/ab12cd`.
     pub fn serve_module(&self, base: &str, kind: &str, rest: &str, query: &str) -> ModResponse {
+        self.serve_module_with(base, kind, rest, query, None)
+    }
+
+    /// Serve the `fs` module `rest` with embedder-supplied source in place of the file's
+    /// contents. Used for TypeScript: the host strips the types (amaro, like Node) and the
+    /// kernel then applies the usual ESM rewrite / CJS facade to the result.
+    pub fn serve_module_source(&self, base: &str, rest: &str, query: &str, source: &str) -> ModResponse {
+        self.serve_module_with(base, "fs", rest, query, Some(source))
+    }
+
+    fn serve_module_with(&self, base: &str, kind: &str, rest: &str, query: &str, source: Option<&str>) -> ModResponse {
         let js = |status: u16, body: String| ModResponse {
             status,
             content_type: "text/javascript; charset=utf-8",
@@ -239,7 +267,7 @@ impl Kernel {
                 let file = crate::resolve::percent_decode(rest);
                 let file = path::normalize(&file);
                 let src = match self.vfs().read_file(&file) {
-                    Ok(d) => d.to_vec(),
+                    Ok(d) => source.map_or_else(|| d.to_vec(), |s| s.as_bytes().to_vec()),
                     Err(e) => {
                         return js(
                             404,
@@ -264,7 +292,7 @@ impl Kernel {
                     _ => false,
                 };
                 if !as_esm {
-                    let names = self.cjs_export_names(&file, &mut HashSet::new(), 0);
+                    let names = self.cjs_export_names_with(&file, source, &mut HashSet::new(), 0);
                     return js(
                         200,
                         format!(

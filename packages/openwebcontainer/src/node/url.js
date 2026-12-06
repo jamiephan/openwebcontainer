@@ -1209,6 +1209,9 @@ const url = {
   fileURLToPath,
   fileURLToPathBuffer,
   urlToHttpOptions,
+
+  // Node 23.8+ (also a global): the engine's URLPattern where the browser provides one.
+  URLPattern: globalThis.URLPattern,
 };
 
 export default url;

@@ -236,7 +236,36 @@ const threadInfo = {
   get resourceLimits() {
     return rt.thread ? rt.thread.resourceLimits : {};
   },
+  get threadName() {
+    return rt.thread ? rt.thread.name : '';
+  },
 };
+
+// worker_threads.locks (Node 24.5+): the Web Locks API, scoped to this process (Node's lock
+// manager is per process, shared by its threads; the browser's is per origin).
+const webLocks = globalThis.navigator?.locks;
+class LockManager {
+  #prefix() {
+    return `owc:${rt.config?.cid ?? ''}:${process.pid}:`;
+  }
+
+  request(name, options, callback) {
+    if (typeof options === 'function') [callback, options] = [options, {}];
+    if (!webLocks) return Promise.reject(codeError(Error, 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM', 'Web Locks are not available in this browser'));
+    const prefix = this.#prefix();
+    return webLocks.request(prefix + String(name), options ?? {}, (lock) => callback(lock && { name: lock.name.slice(prefix.length), mode: lock.mode }));
+  }
+
+  async query() {
+    if (!webLocks) return { held: [], pending: [] };
+    const prefix = this.#prefix();
+    const s = await webLocks.query();
+    const own = (l) => l.name?.startsWith(prefix);
+    const strip = (l) => ({ ...l, name: l.name.slice(prefix.length) });
+    return { held: (s.held || []).filter(own).map(strip), pending: (s.pending || []).filter(own).map(strip) };
+  }
+}
+const locks = new LockManager();
 
 const environmentData = new Map();
 
@@ -539,8 +568,9 @@ const worker_threads = {
     return Promise.reject(codeError(Error, 'ERR_WORKER_MESSAGING_FAILED', 'Cannot find the destination thread or listener'));
   },
   isInternalThread: false,
+  locks,
 };
-for (const k of ['isMainThread', 'threadId', 'parentPort', 'workerData', 'resourceLimits']) {
+for (const k of ['isMainThread', 'threadId', 'threadName', 'parentPort', 'workerData', 'resourceLimits']) {
   Object.defineProperty(worker_threads, k, { enumerable: true, get: () => threadInfo[k] });
 }
 

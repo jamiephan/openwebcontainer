@@ -28,6 +28,10 @@ export const fsConstants = {
   O_CREAT: 64,
   O_EXCL: 128,
   UV_FS_O_FILEMAP: 0,
+  UV_FS_O_RANDOM: 0,
+  UV_FS_O_SEQUENTIAL: 0,
+  UV_FS_O_SHORT_LIVED: 0,
+  UV_FS_O_TEMPORARY: 0,
   O_NOCTTY: 256,
   O_TRUNC: 512,
   O_APPEND: 1024,
@@ -64,7 +68,7 @@ export const fsConstants = {
 
 export const cryptoConstants = {
   __proto__: null,
-  OPENSSL_VERSION_NUMBER: 810549312,
+  OPENSSL_VERSION_NUMBER: 810549392,
   SSL_OP_ALL: 2147485776,
   SSL_OP_ALLOW_NO_DHE_KEX: 1024,
   SSL_OP_ALLOW_UNSAFE_LEGACY_RENEGOTIATION: 262144,
@@ -104,6 +108,7 @@ export const cryptoConstants = {
   DH_UNABLE_TO_CHECK_GENERATOR: 4,
   DH_NOT_SUITABLE_GENERATOR: 8,
   RSA_PKCS1_PADDING: 1,
+  RSA_SSLV23_PADDING: 2,
   RSA_NO_PADDING: 3,
   RSA_PKCS1_OAEP_PADDING: 4,
   RSA_X931_PADDING: 5,
@@ -280,6 +285,10 @@ export const S_IFSOCK = constants.S_IFSOCK;
 export const O_CREAT = constants.O_CREAT;
 export const O_EXCL = constants.O_EXCL;
 export const UV_FS_O_FILEMAP = constants.UV_FS_O_FILEMAP;
+export const UV_FS_O_RANDOM = constants.UV_FS_O_RANDOM;
+export const UV_FS_O_SEQUENTIAL = constants.UV_FS_O_SEQUENTIAL;
+export const UV_FS_O_SHORT_LIVED = constants.UV_FS_O_SHORT_LIVED;
+export const UV_FS_O_TEMPORARY = constants.UV_FS_O_TEMPORARY;
 export const O_NOCTTY = constants.O_NOCTTY;
 export const O_TRUNC = constants.O_TRUNC;
 export const O_APPEND = constants.O_APPEND;
@@ -352,6 +361,7 @@ export const DH_CHECK_P_NOT_PRIME = constants.DH_CHECK_P_NOT_PRIME;
 export const DH_UNABLE_TO_CHECK_GENERATOR = constants.DH_UNABLE_TO_CHECK_GENERATOR;
 export const DH_NOT_SUITABLE_GENERATOR = constants.DH_NOT_SUITABLE_GENERATOR;
 export const RSA_PKCS1_PADDING = constants.RSA_PKCS1_PADDING;
+export const RSA_SSLV23_PADDING = constants.RSA_SSLV23_PADDING;
 export const RSA_NO_PADDING = constants.RSA_NO_PADDING;
 export const RSA_PKCS1_OAEP_PADDING = constants.RSA_PKCS1_OAEP_PADDING;
 export const RSA_X931_PADDING = constants.RSA_X931_PADDING;
