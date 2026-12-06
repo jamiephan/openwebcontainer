@@ -5,7 +5,8 @@ name: Release
 #      bump across Cargo/npm manifests and lockfiles, plus CHANGELOG.md.
 #   2. Merging that PR tags vX.Y.Z and publishes a GitHub Release; this workflow then builds the
 #      release, attaches the artifacts, deploys the Worker to Cloudflare and publishes to npm.
-# Deploy and npm publish are skipped (with a notice) until their secrets are configured.
+# Cloudflare deploy is skipped (with a notice) until its secrets are configured; npm publish
+# uses Trusted Publishing (OIDC), configured on npmjs.com rather than via a secret.
 
 on:
   push:
@@ -161,30 +162,20 @@ jobs:
     if: needs.release-please.outputs.release_created == 'true' && needs.build.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Authenticates via npm Trusted Publishing (OIDC), no NPM_TOKEN. The trusted publisher is
+    # configured on npmjs.com: repo jamiephan/openwebcontainer, workflow release.yml.
     permissions:
       contents: read
-      id-token: write # npm provenance
-    env:
-      NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      id-token: write # OIDC for trusted publishing + provenance
     steps:
-      - name: Check npm credentials
-        id: creds
-        run: |
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "::notice title=npm publish skipped::Add an NPM_TOKEN secret to publish the openwebcontainer package."
-            echo "ok=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "ok=true" >> "$GITHUB_OUTPUT"
-          fi
       - uses: actions/setup-node@v7
-        if: steps.creds.outputs.ok == 'true'
         with:
-          node-version: 22
+          node-version: 24
           registry-url: https://registry.npmjs.org
+      - name: Update npm (trusted publishing needs npm >= 11.5.1)
+        run: npm install -g npm@latest
       - uses: actions/download-artifact@v8
-        if: steps.creds.outputs.ok == 'true'
         with:
           name: release
       - name: npm publish
-        if: steps.creds.outputs.ok == 'true'
-        run: npm publish release/openwebcontainer-*.tgz --provenance --access public
+        run: npm publish release/openwebcontainer-*.tgz --access public
