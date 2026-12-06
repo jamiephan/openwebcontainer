@@ -2,9 +2,11 @@
   "name": "openwebcontainer-monorepo",
   "private": true,
   "type": "module",
-  "workspaces": ["packages/openwebcontainer"],
+  "workspaces": [
+    "packages/openwebcontainer"
+  ],
   "scripts": {
-    "build": "bash scripts/build.sh",
+    "build": "node scripts/build.mjs",
     "dev": "bash scripts/dev.sh",
     "test:e2e": "node tests/e2e/run.mjs",
     "test": "bash scripts/test.sh"

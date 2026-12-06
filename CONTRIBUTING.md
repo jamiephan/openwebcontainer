@@ -26,13 +26,14 @@ npm run build && node tests/e2e/run.mjs --stress
 * Breaking changes: add `!` (`feat(api)!: rename spawn options`) or a `BREAKING CHANGE:` footer.
 * The **CI** workflow must pass. Its jobs:
 
-| Job | What it checks |
-|---|---|
-| Rust | `rustfmt`, `clippy -D warnings` (native + wasm32), `cargo test` for the workspace and the proxy |
-| Node builtins parity | 293 tests comparing the Node polyfills with real Node |
-| Build | WASM kernel + JS bundles (uploaded as an artifact) |
-| E2E | Playwright/Chromium suite against `wrangler dev`, proxy smoke tests, `wrangler deploy --dry-run` |
-| CI passed | Aggregate status — use this as the single required check in branch protection |
+| Job | OS | What it checks |
+|---|---|---|
+| Lint | Linux | `rustfmt`, `clippy -D warnings` (native + wasm32) |
+| Rust tests | Linux, Windows, macOS | `cargo test` for the workspace and the proxy |
+| Node builtins parity | Linux | 293 tests comparing the polyfills with real Node (pinned in `.nvmrc`); Linux-only because OWC emulates Node on Linux |
+| Build | Linux, Windows, macOS | WASM kernel + JS bundles (uploaded per OS) |
+| E2E | Linux, Windows, macOS | Playwright/Chromium suite against `wrangler dev` using that OS's build; on Linux also proxy smoke tests and `wrangler deploy --dry-run` |
+| CI passed | — | Aggregate status — use this as the single required check in branch protection |
 
 ## Releases & versioning
 

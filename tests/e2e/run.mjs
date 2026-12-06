@@ -30,7 +30,8 @@ if (!base) {
   const port = opt('--port', '8790');
   base = `http://127.0.0.1:${port}`;
   console.log(`▶ starting wrangler dev on ${base}`);
-  server = spawn(path.join(root, 'node_modules/.bin/wrangler'), ['dev', '--ip', '127.0.0.1', '--port', port, '--var', 'BLOCK_PRIVATE:false', '--show-interactive-dev-session=false'], {
+  // Run wrangler's JS entry with this node: portable (node_modules/.bin/wrangler is a .cmd shim on Windows).
+  server = spawn(process.execPath, [path.join(root, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--ip', '127.0.0.1', '--port', port, '--var', 'BLOCK_PRIVATE:false', '--show-interactive-dev-session=false'], {
     cwd: path.join(root, 'crates/owc-proxy'),
     stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, CI: '1' },
