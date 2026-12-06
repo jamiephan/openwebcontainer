@@ -86,6 +86,9 @@ macro_rules! native {
 }
 
 pub fn lookup(name: &str) -> Option<NativeMain> {
+    if let Some(f) = crate::applets::lookup(name) {
+        return Some(f);
+    }
     Some(match name {
         "jsh" | "sh" | "bash" | "zsh" | "dash" => crate::shell::sh_main,
         "npm" => crate::npm::npm_main,
@@ -102,19 +105,14 @@ pub fn lookup(name: &str) -> Option<NativeMain> {
         "rmdir" => native!(rmdir),
         "touch" => native!(touch),
         "ln" => native!(ln),
-        "head" => native!(head),
-        "tail" => native!(tail),
         "wc" => native!(wc),
         "grep" | "egrep" => native!(grep),
-        "sort" => native!(sort),
-        "uniq" => native!(uniq),
         "find" => native!(find),
         "tree" => native!(tree),
         "which" => native!(which),
         "env" | "printenv" => native!(env),
         "clear" => native!(clear),
         "sleep" => native!(sleep),
-        "date" => native!(date),
         "uname" => native!(uname),
         "whoami" => native!(whoami),
         "id" => native!(id),
@@ -122,7 +120,6 @@ pub fn lookup(name: &str) -> Option<NativeMain> {
         "basename" => native!(basename),
         "dirname" => native!(dirname),
         "realpath" | "readlink" => native!(realpath),
-        "seq" => native!(seq),
         "tee" => native!(tee),
         "xargs" => native!(xargs),
         "kill" => native!(kill),
@@ -137,10 +134,7 @@ pub fn lookup(name: &str) -> Option<NativeMain> {
         "yes" => native!(yes),
         "echo" | "pwd" | "test" | "[" | "printf" | "exit" => native!(via_shell),
         "nproc" => native!(nproc),
-        "tr" => native!(tr),
-        "cut" => native!(cut),
         "rev" => native!(rev),
-        "md5sum" | "sha1sum" | "sha256sum" => native!(hashsum),
         "base64" => native!(base64_cmd),
         "diff" => native!(diff),
         "less" | "more" => native!(cat),
@@ -627,89 +621,6 @@ async fn input_text(ctx: &Ctx, ops: &[String]) -> Result<String, String> {
     Ok(s)
 }
 
-fn num_arg(args: &[String], flag: &str, default: i64) -> (i64, Vec<String>) {
-    let mut n = default;
-    let mut rest = Vec::new();
-    let mut i = 0;
-    while i < args.len() {
-        let a = &args[i];
-        if a == flag {
-            n = args.get(i + 1).and_then(|v| v.trim_start_matches('+').parse().ok()).unwrap_or(default);
-            i += 2;
-            continue;
-        }
-        if let Some(v) = a.strip_prefix(flag) {
-            if let Ok(x) = v.parse() {
-                n = x;
-                i += 1;
-                continue;
-            }
-        }
-        if a.starts_with('-') && a[1..].chars().all(|c| c.is_ascii_digit()) && a.len() > 1 {
-            n = a[1..].parse().unwrap_or(default);
-            i += 1;
-            continue;
-        }
-        rest.push(a.clone());
-        i += 1;
-    }
-    (n, rest)
-}
-
-async fn head(ctx: Ctx) -> i32 {
-    let (n, ops) = num_arg(&ctx.argv[1..], "-n", 10);
-    if ops.is_empty() {
-        // stream so `yes | head` terminates
-        let mut lines = 0;
-        let mut buf = Vec::new();
-        loop {
-            let chunk = ctx.read(65536).await;
-            if chunk.is_empty() {
-                break;
-            }
-            buf.extend(chunk);
-            while let Some(i) = buf.iter().position(|b| *b == b'\n') {
-                let line: Vec<u8> = buf.drain(..=i).collect();
-                ctx.out_bytes(&line);
-                lines += 1;
-                if lines >= n {
-                    return 0;
-                }
-            }
-        }
-        ctx.out_bytes(&buf);
-        return 0;
-    }
-    match input_text(&ctx, &ops).await {
-        Ok(t) => {
-            let out: Vec<&str> = t.split_inclusive('\n').take(n.max(0) as usize).collect();
-            ctx.out(&out.concat());
-            0
-        }
-        Err(e) => {
-            ctx.err(&format!("head: {}\n", e));
-            1
-        }
-    }
-}
-
-async fn tail(ctx: Ctx) -> i32 {
-    let (n, ops) = num_arg(&ctx.argv[1..], "-n", 10);
-    let ops: Vec<String> = ops.into_iter().filter(|o| o != "-f").collect();
-    match input_text(&ctx, &ops).await {
-        Ok(t) => {
-            let lines: Vec<&str> = t.split_inclusive('\n').collect();
-            let start = lines.len().saturating_sub(n.max(0) as usize);
-            ctx.out(&lines[start..].concat());
-            0
-        }
-        Err(e) => {
-            ctx.err(&format!("tail: {}\n", e));
-            1
-        }
-    }
-}
-
 async fn wc(ctx: Ctx) -> i32 {
     let (flags, ops) = parse_flags(&ctx.argv[1..]);
     let (l, w, c) = (has(&flags, "l"), has(&flags, "w"), has(&flags, "c") || has(&flags, "m"));
@@ -910,73 +821,6 @@ async fn grep(ctx: Ctx) -> i32 {
     } else {
         1
     }
-}
-
-async fn sort(ctx: Ctx) -> i32 {
-    let (flags, ops) = parse_flags(&ctx.argv[1..]);
-    let text = match input_text(&ctx, &ops).await {
-        Ok(t) => t,
-        Err(e) => {
-            ctx.err(&format!("sort: {}\n", e));
-            return 2;
-        }
-    };
-    let mut lines: Vec<&str> = text.lines().collect();
-    if has(&flags, "n") {
-        lines.sort_by(|a, b| {
-            let pa = a.split_whitespace().next().and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0);
-            let pb = b.split_whitespace().next().and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0);
-            pa.partial_cmp(&pb).unwrap_or(std::cmp::Ordering::Equal)
-        });
-    } else if has(&flags, "f") {
-        lines.sort_by_key(|l| l.to_lowercase());
-    } else {
-        lines.sort();
-    }
-    if has(&flags, "r") {
-        lines.reverse();
-    }
-    if has(&flags, "u") {
-        lines.dedup();
-    }
-    let mut out = lines.join("\n");
-    if !out.is_empty() {
-        out.push('\n');
-    }
-    ctx.out(&out);
-    0
-}
-
-async fn uniq(ctx: Ctx) -> i32 {
-    let (flags, ops) = parse_flags(&ctx.argv[1..]);
-    let text = input_text(&ctx, &ops).await.unwrap_or_default();
-    let mut out = String::new();
-    let mut prev: Option<&str> = None;
-    let mut n = 0;
-    let flush = |out: &mut String, prev: Option<&str>, n: usize| {
-        if let Some(p) = prev {
-            if has(&flags, "d") && n < 2 {
-                return;
-            }
-            if has(&flags, "c") {
-                out.push_str(&format!("{:>7} {}\n", n, p));
-            } else {
-                out.push_str(&format!("{}\n", p));
-            }
-        }
-    };
-    for l in text.lines() {
-        if Some(l) == prev {
-            n += 1;
-        } else {
-            flush(&mut out, prev, n);
-            prev = Some(l);
-            n = 1;
-        }
-    }
-    flush(&mut out, prev, n);
-    ctx.out(&out);
-    0
 }
 
 async fn find(ctx: Ctx) -> i32 {
@@ -1221,36 +1065,6 @@ async fn sleep(ctx: Ctx) -> i32 {
     0
 }
 
-async fn date(ctx: Ctx) -> i32 {
-    let ms = ctx.k.host().now();
-    if ctx.argv.get(1).map(|a| a == "+%s").unwrap_or(false) {
-        ctx.out(&format!("{}\n", (ms / 1000.0) as i64));
-        return 0;
-    }
-    let secs = (ms / 1000.0) as i64;
-    let days = secs.div_euclid(86400);
-    let (y, m, d) = civil_from_days(days);
-    let rem = secs.rem_euclid(86400);
-    let wd = ((days + 4).rem_euclid(7)) as usize;
-    const W: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    const M: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    if ctx.argv.get(1).map(|a| a.starts_with("+%Y-%m-%d") || a == "-I" || a == "--iso-8601").unwrap_or(false) {
-        ctx.out(&format!("{:04}-{:02}-{:02}\n", y, m, d));
-        return 0;
-    }
-    ctx.out(&format!(
-        "{} {} {:>2} {:02}:{:02}:{:02} UTC {}\n",
-        W[wd],
-        M[(m - 1) as usize],
-        d,
-        rem / 3600,
-        (rem % 3600) / 60,
-        rem % 60,
-        y
-    ));
-    0
-}
-
 async fn uname(ctx: Ctx) -> i32 {
     let (flags, _) = parse_flags(&ctx.argv[1..]);
     if has(&flags, "a") {
@@ -1317,30 +1131,6 @@ async fn realpath(ctx: Ctx) -> i32 {
         }
     }
     status
-}
-
-async fn seq(ctx: Ctx) -> i32 {
-    let nums: Vec<i64> = ctx.argv[1..].iter().filter_map(|a| a.parse().ok()).collect();
-    let (start, step, end) = match nums.len() {
-        1 => (1, 1, nums[0]),
-        2 => (nums[0], 1, nums[1]),
-        3 => (nums[0], nums[1], nums[2]),
-        _ => {
-            ctx.err("seq: missing operand\n");
-            return 1;
-        }
-    };
-    if step == 0 {
-        return 1;
-    }
-    let mut out = String::new();
-    let mut i = start;
-    while (step > 0 && i <= end) || (step < 0 && i >= end) {
-        out.push_str(&format!("{}\n", i));
-        i += step;
-    }
-    ctx.out(&out);
-    0
 }
 
 async fn tee(ctx: Ctx) -> i32 {
@@ -1651,116 +1441,11 @@ async fn corepack(ctx: Ctx) -> i32 {
     0
 }
 
-async fn tr(ctx: Ctx) -> i32 {
-    let (flags, ops) = parse_flags(&ctx.argv[1..]);
-    let expand = |s: &str| -> Vec<char> {
-        let s = crate::shell::unescape(s);
-        let cs: Vec<char> = s.chars().collect();
-        let mut out = Vec::new();
-        let mut i = 0;
-        while i < cs.len() {
-            if i + 2 < cs.len() && cs[i + 1] == '-' {
-                for c in cs[i]..=cs[i + 2] {
-                    out.push(c);
-                }
-                i += 3;
-            } else {
-                out.push(cs[i]);
-                i += 1;
-            }
-        }
-        out
-    };
-    let input = String::from_utf8_lossy(&ctx.read_all().await).into_owned();
-    let set1 = expand(ops.first().map(|s| s.as_str()).unwrap_or(""));
-    let out: String = if has(&flags, "d") {
-        input.chars().filter(|c| !set1.contains(c)).collect()
-    } else {
-        let set2 = expand(ops.get(1).map(|s| s.as_str()).unwrap_or(""));
-        input
-            .chars()
-            .map(|c| match set1.iter().position(|x| *x == c) {
-                Some(i) => *set2.get(i).or(set2.last()).unwrap_or(&c),
-                None => c,
-            })
-            .collect()
-    };
-    ctx.out(&out);
-    0
-}
-
-async fn cut(ctx: Ctx) -> i32 {
-    let args = &ctx.argv[1..];
-    let mut delim = '\t';
-    let mut fields: Vec<usize> = Vec::new();
-    let mut files = Vec::new();
-    let mut i = 0;
-    while i < args.len() {
-        let a = &args[i];
-        if let Some(d) = a.strip_prefix("-d") {
-            delim = if d.is_empty() {
-                i += 1;
-                args.get(i).and_then(|s| s.chars().next()).unwrap_or('\t')
-            } else {
-                d.chars().next().unwrap()
-            };
-        } else if let Some(f) = a.strip_prefix("-f") {
-            let spec = if f.is_empty() {
-                i += 1;
-                args.get(i).cloned().unwrap_or_default()
-            } else {
-                f.to_string()
-            };
-            for part in spec.split(',') {
-                if let Some((a, b)) = part.split_once('-') {
-                    let a: usize = a.parse().unwrap_or(1);
-                    let b: usize = b.parse().unwrap_or(64);
-                    fields.extend(a..=b);
-                } else if let Ok(n) = part.parse() {
-                    fields.push(n);
-                }
-            }
-        } else {
-            files.push(a.clone());
-        }
-        i += 1;
-    }
-    let text = input_text(&ctx, &files).await.unwrap_or_default();
-    let mut out = String::new();
-    for line in text.lines() {
-        let parts: Vec<&str> = line.split(delim).collect();
-        let sel: Vec<&str> = fields.iter().filter_map(|f| parts.get(f.wrapping_sub(1)).copied()).collect();
-        out.push_str(&sel.join(&delim.to_string()));
-        out.push('\n');
-    }
-    ctx.out(&out);
-    0
-}
-
 async fn rev(ctx: Ctx) -> i32 {
     let (_, ops) = parse_flags(&ctx.argv[1..]);
     let text = input_text(&ctx, &ops).await.unwrap_or_default();
     let out: String = text.lines().map(|l| format!("{}\n", l.chars().rev().collect::<String>())).collect();
     ctx.out(&out);
-    0
-}
-
-async fn hashsum(ctx: Ctx) -> i32 {
-    use sha2::Digest;
-    let (_, ops) = parse_flags(&ctx.argv[1..]);
-    let inputs: Vec<(String, Vec<u8>)> = if ops.is_empty() {
-        vec![("-".into(), ctx.read_all().await)]
-    } else {
-        ops.iter().filter_map(|o| ctx.k.vfs().read_file(&ctx.abs(o)).ok().map(|d| (o.clone(), d.to_vec()))).collect()
-    };
-    for (name, data) in inputs {
-        let hex = match ctx.name() {
-            "md5sum" => hex(&md5::Md5::digest(&data)),
-            "sha1sum" => hex(&sha1::Sha1::digest(&data)),
-            _ => hex(&sha2::Sha256::digest(&data)),
-        };
-        ctx.out(&format!("{}  {}\n", hex, name));
-    }
     0
 }
 
