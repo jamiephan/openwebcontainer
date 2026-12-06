@@ -1,10 +1,18 @@
 // worker_threads behaviour, step by step (each step waits for the previous one to finish).
-const { Worker, isMainThread, threadId, MessageChannel, BroadcastChannel, setEnvironmentData, SHARE_ENV, parentPort, workerData } = require('node:worker_threads');
+const wt = require('node:worker_threads');
+const { isMainThread, threadId, MessageChannel, BroadcastChannel, setEnvironmentData, SHARE_ENV, parentPort, workerData } = require('node:worker_threads');
 const path = require('node:path');
 
 const steps = [];
 const step = (name, fn) => steps.push([name, fn]);
-const done = (w) => new Promise((resolve) => w.on('exit', resolve));
+// Record each worker's exit from the start: a fast worker can exit before a step gets to wait for it.
+class Worker extends wt.Worker {
+  constructor(...args) {
+    super(...args);
+    this.exited = new Promise((resolve) => this.once('exit', resolve));
+  }
+}
+const done = (w) => w.exited;
 
 step('main thread info', async () => {
   console.log('isMainThread', isMainThread, 'threadId', threadId, 'parentPort', parentPort, 'workerData', workerData);

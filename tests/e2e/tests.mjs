@@ -30,7 +30,13 @@ const compatTests = JSON.parse(fs.readFileSync(path.join(compatDir, 'cases.json'
     let got = lines(r.out);
     let want = lines(fs.readFileSync(path.join(compatDir, c.dir, c.expected || 'expected.txt'), 'utf8'));
     if (c.sort) [got, want] = [got.sort(), want.sort()];
-    assert.deepEqual(got, want);
+    // Report the first differing line with some context (assert's own diff gets truncated).
+    const i = got.findIndex((l, n) => l !== want[n]);
+    if (i >= 0 || got.length !== want.length) {
+      const at = i >= 0 ? i : Math.min(got.length, want.length);
+      const ctx = (a) => a.slice(Math.max(0, at - 3), at + 6).join('\n      ');
+      assert.fail(`output differs from Node at line ${at + 1}:\n   got:\n      ${ctx(got)}\n   expected:\n      ${ctx(want)}`);
+    }
   },
 }));
 
