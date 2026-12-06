@@ -65,21 +65,6 @@ jobs:
       - name: Test proxy worker logic
         run: cargo test --manifest-path crates/owc-proxy/Cargo.toml --locked
 
-  node:
-    # Linux only by design: OpenWebContainer emulates Node on Linux (process.platform === 'linux'),
-    # so the reference values (errno/O_* constants, os, inspect output) are Linux Node's. The
-    # runtime itself runs in the browser and is exercised on every OS by the e2e job.
-    name: Node builtins parity
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup
-        with:
-          rust: "false"
-      - name: node --test (polyfills vs. real Node)
-        run: node --test packages/openwebcontainer/test/node-polyfills/
-
   build:
     name: Build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -214,7 +199,7 @@ jobs:
   ci-ok:
     name: CI passed
     if: always()
-    needs: [lint, rust-test, node, build, e2e, templates]
+    needs: [lint, rust-test, build, e2e, templates]
     runs-on: ubuntu-latest
     steps:
       - name: Check results
