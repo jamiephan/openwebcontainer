@@ -4,7 +4,7 @@ main = "build/worker/shim.mjs"
 compatibility_date = "2026-11-01"
 
 [build]
-command = "cargo install -q worker-build && worker-build --release"
+command = "command -v worker-build >/dev/null || cargo install -q worker-build --version ^0.9; worker-build --release"
 
 # The browser app (built by the main build into dist/web, including a
 # `_headers` file that sets COOP/COEP). Static files are served first; only

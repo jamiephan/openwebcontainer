@@ -1,0 +1,38 @@
+name: PR title
+
+# PRs are squash-merged, so the PR title becomes the commit on main that release-please reads.
+# It must follow Conventional Commits, e.g. `feat(shell): add job control` or `fix(npm): ...`.
+
+on:
+  pull_request_target:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  conventional-title:
+    name: Conventional Commit title
+    runs-on: ubuntu-latest
+    steps:
+      # Only reads the PR title; never checks out PR code (safe for pull_request_target).
+      - uses: amannn/action-semantic-pull-request@v6
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            perf
+            revert
+            deps
+            docs
+            refactor
+            test
+            build
+            ci
+            chore
+          requireScope: false
+          subjectPattern: ^(?![A-Z]).+$
+          subjectPatternError: |
+            The subject "{subject}" in "{title}" should start with a lowercase letter.

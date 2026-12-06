@@ -1,5 +1,9 @@
 # OpenWebContainer
 
+[![CI](https://github.com/jamiephan/openwebcontainer/actions/workflows/ci.yml/badge.svg)](https://github.com/jamiephan/openwebcontainer/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/jamiephan/openwebcontainer?include_prereleases&sort=semver)](https://github.com/jamiephan/openwebcontainer/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 **An open-source, in-browser Node.js runtime written in Rust + WebAssembly**, with an API
 compatible with the core of [`@webcontainer/api`](https://webcontainers.io). Boot a container in
 milliseconds, run `npm install`, Node scripts, an interactive shell, and real dev servers
@@ -134,6 +138,11 @@ examples/demo        demo IDE (terminal, editor, preview)
 tests/e2e            Playwright end-to-end tests
 docs/                analysis & architecture
 ```
+
+## Contributing & releases
+
+See [CONTRIBUTING.md](CONTRIBUTING.md): Conventional Commit PR titles, the CI checks, and how
+release-please versions, tags, deploys (Cloudflare) and publishes (npm) each release.
 
 ## License
 

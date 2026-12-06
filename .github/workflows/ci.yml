@@ -1,0 +1,151 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # Superseded PR runs are cancelled; runs on main always finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: 1
+
+jobs:
+  rust:
+    name: Rust (fmt, clippy, test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          node: "false"
+          cache-key: rust
+
+      - name: rustfmt
+        run: |
+          cargo fmt --all --check
+          cargo fmt --manifest-path crates/owc-proxy/Cargo.toml --check
+
+      - name: clippy (workspace)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: clippy (proxy worker)
+        run: cargo clippy --manifest-path crates/owc-proxy/Cargo.toml --all-targets --locked -- -D warnings
+      - name: clippy (wasm32)
+        run: cargo clippy -p owc-wasm --target wasm32-unknown-unknown --locked -- -D warnings
+
+      - name: Test workspace (kernel, shell, npm, VFS, resolver, lexer)
+        run: cargo test --workspace --locked
+      - name: Test proxy worker logic
+        run: cargo test --manifest-path crates/owc-proxy/Cargo.toml --locked
+
+  node:
+    name: Node builtins parity
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          rust: "false"
+      - name: node --test (polyfills vs. real Node)
+        run: node --test packages/openwebcontainer/test/node-polyfills/
+
+  build:
+    name: Build (WASM + bundles)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          wasm-tools: "true"
+          cache-key: build
+      - name: Build
+        run: npm run build
+      - name: Bundle sizes
+        run: |
+          {
+            echo "### Build output"
+            echo '| File | Size |'
+            echo '|---|---|'
+            for f in dist/web/openwebcontainer.js dist/web/owc-runtime.js dist/web/owc-sw.js dist/web/owc_wasm_bg.wasm; do
+              echo "| \`$(basename "$f")\` | $(du -h "$f" | cut -f1) |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: build
+          path: |
+            dist/web
+            packages/openwebcontainer/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  e2e:
+    name: E2E (Chromium + wrangler dev)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          wasm-tools: "true"
+          cache-key: worker
+      - uses: actions/download-artifact@v8
+        with:
+          name: build
+
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+      - name: Install Chromium system deps
+        run: npx playwright install-deps chromium
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+
+      - name: Build worker
+        working-directory: crates/owc-proxy
+        run: worker-build --release
+
+      - name: Browser end-to-end tests
+        run: node tests/e2e/run.mjs --stress --retries 1
+
+      - name: Proxy smoke tests
+        run: |
+          cd crates/owc-proxy
+          npx wrangler dev --ip 127.0.0.1 --port 8799 --var BLOCK_PRIVATE:false --show-interactive-dev-session=false > /tmp/wrangler.log 2>&1 &
+          for i in $(seq 1 120); do curl -sf http://127.0.0.1:8799/__owc/health >/dev/null && break; sleep 1; done
+          node test/smoke.mjs http://127.0.0.1:8799 || { tail -50 /tmp/wrangler.log; exit 1; }
+
+      - name: Validate Worker bundle (wrangler deploy --dry-run)
+        working-directory: crates/owc-proxy
+        run: npx wrangler deploy --dry-run --outdir /tmp/worker-bundle
+
+  # Single required status check for branch protection.
+  ci-ok:
+    name: CI passed
+    if: always()
+    needs: [rust, node, build, e2e]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check results
+        run: |
+          echo '${{ toJSON(needs) }}' | jq -e 'to_entries | all(.value.result == "success")' > /dev/null \
+            || { echo "::error::One or more CI jobs failed or were cancelled"; exit 1; }

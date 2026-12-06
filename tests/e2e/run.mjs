@@ -60,17 +60,32 @@ console.log(`✔ boot (${Date.now() - t0}ms)`);
 
 let pass = 0;
 let fail = 0;
+// --retries N re-runs a failed test up to N times (CI uses it to absorb network blips: some
+// tests talk to the real npm registry and example.com through the proxy).
+const retries = Number(opt('--retries', '0'));
+const runOne = (t) =>
+  Promise.race([t.fn(page, base), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), t.timeout || 60000))]);
 for (const t of argv.includes('--stress') ? [...tests, ...stressTests] : tests) {
   if (only && !t.name.includes(only)) continue;
-  const start = Date.now();
-  try {
-    await Promise.race([t.fn(page, base), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), t.timeout || 60000))]);
-    pass++;
-    console.log(`✔ ${t.name} (${Date.now() - start}ms)`);
-  } catch (e) {
-    fail++;
-    console.log(`✘ ${t.name} (${Date.now() - start}ms)\n   ${String(e.stack || e).split('\n').slice(0, 6).join('\n   ')}`);
-    if (argv.includes('--verbose')) console.log(consoleLines.slice(-30).join('\n'));
+  for (let attempt = 0; ; attempt++) {
+    const start = Date.now();
+    try {
+      await runOne(t);
+      pass++;
+      console.log(`✔ ${t.name} (${Date.now() - start}ms)${attempt ? ` — passed on retry ${attempt}` : ''}`);
+      break;
+    } catch (e) {
+      const detail = String(e.stack || e).split('\n').slice(0, 6).join('\n   ');
+      if (attempt < retries) {
+        console.log(`↻ ${t.name} failed (${Date.now() - start}ms), retrying: ${String(e.message || e).split('\n')[0]}`);
+        continue;
+      }
+      fail++;
+      console.log(`✘ ${t.name} (${Date.now() - start}ms)\n   ${detail}`);
+      if (process.env.GITHUB_ACTIONS) console.log(`::error title=e2e: ${t.name}::${String(e.message || e).split('\n')[0]}`);
+      if (argv.includes('--verbose')) console.log(consoleLines.slice(-30).join('\n'));
+      break;
+    }
   }
 }
 console.log(`\n${pass} passed, ${fail} failed`);

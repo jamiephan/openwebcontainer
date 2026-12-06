@@ -143,7 +143,7 @@ await check('health', async () => {
   const j = await res.json();
   eq(j.ok, true, 'ok');
   eq(j.name, 'owc-proxy', 'name');
-  eq(j.version, '0.1.0', 'version');
+  eq(/^\d+\.\d+\.\d+/.test(j.version), true, `version ${j.version} is semver`);
   eq(typeof j.relay, 'boolean', 'typeof relay');
   assertCors(res);
   return `relay=${j.relay}`;
