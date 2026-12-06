@@ -1,0 +1,11 @@
+{
+  "name": "koa-app",
+  "private": true,
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "koa": "^3.3.0",
+    "@koa/router": "^15.0.0"
+  }
+}

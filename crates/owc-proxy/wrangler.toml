@@ -37,8 +37,9 @@ workers_dev = true
 # `vars` are not inherited by environments, so all of them are repeated here.
 [env.demo.vars]
 # Locked down for a public site. The npm mirror (/__owc/npm) always uses NPM_REGISTRY and is not
-# affected by this list, so `npm install` keeps working.
-ALLOWED_HOSTS = "registry.npmjs.org,*.npmjs.org,github.com,*.github.com,*.githubusercontent.com,example.com,jsonplaceholder.typicode.com"
+# affected by this list, so `npm install` keeps working. Google Fonts is for `next/font/google`
+# in the Next.js starter.
+ALLOWED_HOSTS = "registry.npmjs.org,*.npmjs.org,github.com,*.github.com,*.githubusercontent.com,example.com,jsonplaceholder.typicode.com,fonts.googleapis.com,fonts.gstatic.com"
 BLOCK_PRIVATE = "true"
 # Raw TCP is not needed by the demo templates.
 RELAY_ENABLED = "false"

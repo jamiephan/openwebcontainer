@@ -42,7 +42,7 @@ await wc.spawn('node', ['index.js']);
 | npm | `npm install/ci/uninstall/run/start/test/exec/init/ls/view`, `npx`, `pnpm`/`yarn` shims; semver resolution, hoisting, peer deps, sha512 integrity, lockfile v3, `.bin` links, WASM substitutes for `esbuild`/`rollup`, napi-rs `wasm32-wasi` bindings (Rolldown, Tailwind's oxide, oxc), `lightningcss-wasm` |
 | Previews | Service Worker serves `http://<origin>/__owc/p/<id>-<port>/`; absolute paths, redirects, streaming, **WebSockets tunnelled** (Vite HMR works) |
 | Outbound | `fetch`/`http(s)` via CORS proxy; raw TCP/TLS via WebSocket relay (Rust Cloudflare Worker) |
-| Frameworks (demo templates, tested in CI) | **Next.js 16** (App Router, Fast Refresh), **Nuxt 4**, SvelteKit 3, Astro 7, React 19 / Vue 3 / Svelte 5 on **Vite 8** (Rolldown, +HMR), Tailwind CSS 4, Express, Fastify 5, Hono 4, Koa 3, Socket.IO 4, TypeScript via tsx (see `tests/e2e/templates.mjs`) |
+| Frameworks (demo templates, tested in CI) | The default starters of **Next.js 16** (`create-next-app`: App Router, TypeScript, Tailwind, Fast Refresh), **Nuxt 4**, SvelteKit 3 (`sv create` demo app), Astro 7 (`basics`), React 19 / Vue 3 / Svelte 5 / vanilla on **Vite 8** (`create-vite`: Rolldown, +HMR), Fastify 5 (`fastify-cli`), Hono 4 (`create-hono`), plus Tailwind CSS 4, Express, Koa 3, Socket.IO 4, TypeScript via tsx (see [`examples/demo/templates/`](examples/demo/templates/)) |
 
 Not supported: native addons / C++ builds (packages with a WebAssembly build work),
 `worker_threads.receiveMessageOnPort`, `cluster`, an HTTP/2 transport, crypto ciphers &
@@ -83,6 +83,10 @@ Ctrl/⌘+S); the **Files** pane can create, rename, delete, upload and download 
 accepts drag and drop, and can open a folder from your computer (File System Access API). Open more terminals with **+** (or Ctrl+Shift+T); each tab runs its own
 `jsh` session, and closing a tab (× or `exit`) hangs up the jobs started in it.
 
+Smaller, single-purpose examples of the API (Node, an Express preview, an interactive terminal,
+the file system, processes, Vite HMR) are at <http://127.0.0.1:8787/examples/>; see
+[`examples/`](examples/README.md).
+
 ## Tests
 
 ```bash
@@ -99,6 +103,10 @@ npm test                                       # Playwright e2e in headless Chro
 
 ```bash
 node tests/e2e/run.mjs --stress                # + ESM-only packages and the Vite/HMR scenario
+```
+
+```bash
+node tests/e2e/run.mjs --templates             # every demo starter; --examples runs examples/*/
 ```
 
 ```bash
@@ -140,7 +148,8 @@ packages/openwebcontainer
   src/sw.js          Service Worker: module serving, previews, preview runtime, WS relay
   src/runtime/       worker runtime: syscalls, process, loader, timers, stdio
   src/node/          Node.js builtin modules
-examples/demo        demo IDE (terminal, editor, preview)
+examples/            small single-purpose examples of the API (served at /examples/)
+examples/demo        demo IDE (terminal, editor, preview); starters in examples/demo/templates/
 tests/e2e            Playwright end-to-end tests
 docs/                analysis & architecture
 ```

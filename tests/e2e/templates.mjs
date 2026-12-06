@@ -1,9 +1,10 @@
 // End-to-end tests for the demo's starter templates (examples/demo/templates.js): each template
-// with a `test` block is mounted into its own folder, installed with the in-container npm, started
-// with its own command, and its preview must render the expected text. Run with:
+// with a `test` block is fetched like the demo does (dist/web/templates/<key>.json), mounted into
+// its own folder, installed with the in-container npm, started with its own command, and its
+// preview must render the expected text. Run with:
 //   node tests/e2e/run.mjs --templates [--only <name>]
 import assert from 'node:assert/strict';
-import { templates } from '../../examples/demo/templates.js';
+import { templates, unpackTemplate } from '../../examples/demo/templates.js';
 
 const run = (page, cmd, args = [], opts = {}) => page.evaluate(([c, a, o]) => window.run(c, a, o), [cmd, args, opts]);
 
@@ -14,7 +15,14 @@ export const templateTests = Object.entries(templates)
     timeout: 420000,
     async fn(page) {
       const dir = `tpl-${key}`;
-      await page.evaluate(([files, mountPoint]) => window.wc.mount(files, { mountPoint }), [t.files, dir]);
+      // the page only has the API, so the decoder is passed in as source
+      await page.evaluate(
+        async ([key, mountPoint, unpack]) => {
+          const packed = await (await fetch(`/templates/${key}.json`)).json();
+          await window.wc.mount((0, eval)(`(${unpack})`)(packed), { mountPoint });
+        },
+        [key, dir, unpackTemplate.toString()],
+      );
       // "npm install && npm run dev" -> install synchronously, then start in the background
       const [install, ...rest] = t.command.split('&&').map((s) => s.trim());
       const start = rest.join(' && ') || install;

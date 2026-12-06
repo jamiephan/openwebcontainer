@@ -17,6 +17,8 @@ header {
   border-bottom: 1px solid var(--line); background: var(--panel);
 }
 .brand { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.nav { color: var(--dim); font-size: 12px; text-decoration: none; }
+.nav:hover { color: var(--accent); }
 .tag { font-size: 11px; color: var(--dim); border: 1px solid var(--line); padding: 1px 6px; border-radius: 10px; }
 .templates { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 .templates label { color: var(--dim); }
