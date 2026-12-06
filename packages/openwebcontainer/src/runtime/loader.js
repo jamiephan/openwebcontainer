@@ -590,7 +590,7 @@ function builtinUrl(name) {
   return `${rt.config.origin}${rt.config.vmBase}/builtin/${name}`;
 }
 
-export function importModule(spec, referrer) {
+export function importModule(spec, referrer, options) {
   if (typeof spec !== 'string') spec = String(spec);
   if (isBuiltin(spec)) {
     const name = spec.startsWith('node:') ? spec.slice(5) : spec;
@@ -621,8 +621,20 @@ export function importModule(spec, referrer) {
     return Promise.reject(err);
   }
   if (r.format === 'builtin') return track(import(/* @vite-ignore */ builtinUrl(r.path)));
-  return track(import(/* @vite-ignore */ fsUrl(r.path) + suffix));
+  // import attributes (`{ with: { type: 'json' } }`) are passed on to the browser's import()
+  const attrs = options?.with ?? options?.assert;
+  const url = fsUrl(r.path) + suffix;
+  return track(attrs ? importWithAttributes(url, { with: attrs }) : import(/* @vite-ignore */ url));
 }
+
+// Built with `new Function`: the bundler (target es2022) would drop the second argument of import().
+const importWithAttributes = (() => {
+  try {
+    return new Function('url', 'options', 'return import(url, options)');
+  } catch {
+    return (url) => import(/* @vite-ignore */ url);
+  }
+})();
 
 const metaCache = new WeakMap();
 export function makeMeta(meta) {
@@ -649,7 +661,7 @@ export function makeMeta(meta) {
 export function installEsmBridge() {
   globalThis.__owc_require = (path) => Module._load(path, null, false, path);
   globalThis.__owc_builtin = (name) => getBuiltin(name);
-  globalThis.__owc_import = (referrer, spec) => importModule(spec, referrer);
+  globalThis.__owc_import = (referrer, spec, options) => importModule(spec, referrer, options);
   globalThis.__owc_meta = makeMeta;
   patchFunctionConstructor();
 }

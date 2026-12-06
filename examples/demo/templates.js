@@ -140,6 +140,18 @@ export const templates = {
     test: { port: 4200, expect: 'Congratulations! Your app is running.' },
   },
 
+  // ------------------------------------------------------------------ docs & tooling
+  storybook: {
+    label: 'Storybook (React)',
+    group: 'Docs & tooling',
+    // `--features docs a11y`: the default feature set also adds the Vitest addon, which runs
+    // stories in a Playwright-driven browser, and AI agent skills
+    source: 'npm create vite@latest -- --template react && npx storybook@latest init --features docs a11y',
+    open: 'src/stories/Button.jsx',
+    command: 'npm install && npm run storybook',
+    test: { port: 6006, expect: 'Configure your project' },
+  },
+
   // ------------------------------------------------------------------ backend
   express: {
     label: 'Express',
