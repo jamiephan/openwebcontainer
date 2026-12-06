@@ -8,6 +8,8 @@ const CODICONS = {
   'go-to-file': 0xea94, github: 0xea84, package: 0xeb29, lock: 0xea75, json: 0xeb0f, markdown: 0xeb1d,
   code: 0xeac4, 'symbol-color': 0xeb5c, 'file-media': 0xeaea, 'source-control': 0xea68, key: 0xeb11,
   gear: 0xeaf8, terminal: 0xea85, 'file-text': 0xec5e, law: 0xeb12, 'file-zip': 0xeaef, 'file-pdf': 0xeaeb,
+  close: 0xea76, 'circle-filled': 0xea71, save: 0xeb4b, 'word-wrap': 0xeb80, sync: 0xea77, 'sync-ignored': 0xeb9f,
+  files: 0xeaf0, globe: 0xeb01, 'link-external': 0xeb14, 'debug-restart': 0xead2, search: 0xea6d, keyboard: 0xea65,
 };
 
 // File-type icons for the tree: [codicon or short text badge, color]. Exact names win over
