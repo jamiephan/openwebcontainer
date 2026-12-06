@@ -2,44 +2,49 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#151a21" />
     <title>OpenWebContainer — Node.js in your browser</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="xterm.css" />
     <link rel="stylesheet" href="demo.css" />
     <link rel="stylesheet" href="style.css" />
   </head>
-  <body>
+  <body data-view="editor">
     <header>
       <div class="brand">
         <img src="favicon.svg" alt="" width="22" height="22" />
         <strong>OpenWebContainer</strong>
         <span class="tag">Rust + WASM</span>
-        <a class="nav" href="examples/" title="Small single-purpose examples of the API">Examples</a>
-        <a class="nav github" href="https://github.com/jamiephan/openwebcontainer" target="_blank" rel="noopener" title="Source code, docs and issues on GitHub">
-          <span class="ci" aria-hidden="true">&#xea84;</span>jamiephan/openwebcontainer
-        </a>
       </div>
+      <nav class="links">
+        <a class="nav" href="examples/" title="Small single-purpose examples of the API">Examples</a>
+        <a class="nav github" href="https://github.com/jamiephan/openwebcontainer" target="_blank" rel="noopener" title="Source code, docs and issues on GitHub (jamiephan/openwebcontainer)" aria-label="GitHub">
+          <span class="ci" aria-hidden="true">&#xea84;</span><span class="label">GitHub</span>
+        </a>
+      </nav>
       <div class="templates">
         <label for="template">Template</label>
-        <select id="template"></select>
-        <button id="load">Load</button>
+        <select id="template" title="Starter template: picking one loads it"></select>
+        <button id="load" class="icon-btn" title="Restart this template (discards changes)" aria-label="Restart template">
+          <span class="ci" aria-hidden="true">&#xead2;</span>
+        </button>
       </div>
-      <div id="status" class="status">booting…</div>
+      <div id="status" class="status" role="status">booting…</div>
     </header>
     <main>
-      <section class="files">
+      <section class="files" id="pane-files">
         <div class="pane-title files-bar">
           <span>Files</span>
           <div class="toolbar" role="toolbar" aria-label="File actions">
             <button id="new-file"></button>
             <button id="new-folder"></button>
             <button id="upload-files-btn"></button>
-            <button id="upload-folder-btn"></button>
-            <button id="open-folder"></button>
+            <button id="upload-folder-btn" class="wide-only"></button>
+            <button id="open-folder" class="wide-only"></button>
             <button id="save-local" hidden></button>
             <button id="refresh"></button>
-            <button id="collapse-all"></button>
+            <button id="collapse-all" class="wide-only"></button>
             <button id="toggle-hidden"></button>
           </div>
         </div>
@@ -47,19 +52,30 @@
         <input id="upload-files" type="file" multiple hidden />
         <input id="upload-folder" type="file" webkitdirectory multiple hidden />
       </section>
-      <section class="editor">
-        <div class="pane-title"><span id="filename">—</span><span class="hint">Ctrl/⌘+S to save</span></div>
+      <div class="splitter" id="split-files" role="separator" aria-orientation="vertical" aria-label="Resize file tree" title="Drag to resize · double-click to reset"></div>
+      <section class="editor" id="pane-editor">
+        <div class="pane-title editor-bar">
+          <div id="editor-tabs" class="editor-tabs" role="tablist" aria-label="Open files"></div>
+          <div class="toolbar editor-actions" role="toolbar" aria-label="Editor actions">
+            <button id="quick-open"></button>
+            <button id="word-wrap"></button>
+            <button id="auto-save"></button>
+            <button id="save"></button>
+          </div>
+        </div>
         <div id="editor-wrap">
           <div id="editor"></div>
           <div id="editor-empty"></div>
         </div>
       </section>
-      <section class="preview">
-        <div class="pane-title">
-          <span>Preview</span>
-          <input id="url" placeholder="waiting for a server…" spellcheck="false" autocomplete="off" title="Preview address: type a path (e.g. /api) and press Enter" disabled />
-          <button id="reload" title="Reload">⟳</button>
-          <a id="open" target="_blank" rel="noopener" title="Open in new tab">↗</a>
+      <div class="splitter" id="split-preview" role="separator" aria-orientation="vertical" aria-label="Resize preview" title="Drag to resize · double-click to reset"></div>
+      <section class="preview" id="pane-preview">
+        <div class="pane-title preview-bar">
+          <input id="url" placeholder="waiting for a server…" spellcheck="false" autocomplete="off" autocapitalize="off" title="Preview address: type a path (e.g. /api) and press Enter" aria-label="Preview address" disabled />
+          <div class="toolbar">
+            <button id="reload" title="Reload preview" aria-label="Reload preview"><span class="ci" aria-hidden="true">&#xeb37;</span></button>
+            <a id="open" target="_blank" rel="noopener" title="Open in a new tab" aria-label="Open in a new tab"><span class="ci" aria-hidden="true">&#xeb14;</span></a>
+          </div>
         </div>
         <div class="preview-body">
           <iframe id="preview" title="preview"></iframe>
@@ -73,15 +89,23 @@
           </div>
         </div>
       </section>
-      <section class="terminal">
+      <div class="splitter" id="split-term" role="separator" aria-orientation="horizontal" aria-label="Resize terminal" title="Drag to resize · double-click to reset"></div>
+      <section class="terminal" id="pane-terminal">
         <div class="pane-title term-bar">
           <div id="tabs" class="tabs" role="tablist"></div>
-          <button id="new-tab" title="New terminal (Ctrl+Shift+T)">+</button>
+          <button id="new-tab" title="New terminal (Ctrl+Shift+T)" aria-label="New terminal">+</button>
           <span class="hint">jsh — try <code>ls</code>, <code>npm i</code>, <code>node</code>, <code>cmd &amp;</code></span>
         </div>
         <div id="term"></div>
+        <div id="term-keys" class="term-keys" role="toolbar" aria-label="Terminal keys"></div>
       </section>
     </main>
+    <nav id="mobile-nav" class="mobile-nav" aria-label="Views">
+      <button data-view="files"><span class="ci" aria-hidden="true">&#xeaf0;</span><span>Files</span></button>
+      <button data-view="editor"><span class="ci" aria-hidden="true">&#xeac4;</span><span>Editor</span></button>
+      <button data-view="preview"><span class="ci" aria-hidden="true">&#xeb01;</span><span>Preview</span></button>
+      <button data-view="terminal"><span class="ci" aria-hidden="true">&#xea85;</span><span>Terminal</span></button>
+    </nav>
     <script type="module" src="demo.js"></script>
   </body>
 </html>

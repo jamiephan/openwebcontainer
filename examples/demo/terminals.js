@@ -8,7 +8,7 @@ export const TERM_OPTIONS = {
   convertEol: false,
   cursorBlink: true,
   fontFamily: "'Cascadia Code', Menlo, Monaco, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace",
-  fontSize: 13,
+  fontSize: matchMedia('(max-width: 768px)').matches ? 12 : 13,
   theme: { background: '#0b0e12', foreground: '#d6dde6', cursor: '#6cb6ff' },
 };
 
@@ -21,6 +21,7 @@ export function initTerminals(container) {
   wc = container;
   $('new-tab').onclick = () => wc && newTab();
   new ResizeObserver(() => fitTab(activeTab)).observe($('term'));
+  initTermKeys($('term-keys'));
 }
 
 /** Show a fatal error in the terminal area (e.g. when the container fails to boot). */
@@ -72,7 +73,7 @@ export async function newTab({ focus = true } = {}) {
   }
   tab.shell.output.pipeTo(new WritableStream({ write: (d) => term.write(d) })).catch(() => {});
   tab.writer = tab.shell.input.getWriter();
-  term.onData((d) => tab.writer.write(d).catch(() => {}));
+  term.onData((d) => tab.writer.write(applyCtrl(d)).catch(() => {}));
   tab.shell.exit.then(() => {
     // `exit` in a shell closes its tab, like most terminal apps.
     if (!tab.closed) closeTab(tab);
@@ -136,4 +137,63 @@ export async function runInFirstTab(command) {
   await tab.writer.write('\x03');
   await new Promise((r) => setTimeout(r, 150));
   await tab.writer.write('\x15' + command + '\r');
+}
+
+// ---------------------------------------------------------------------------
+// Extra keys for touch keyboards (shown on touch devices / narrow screens, see style.css):
+// Esc, Tab, a sticky Ctrl (applies to the next key typed), ^C and the arrows.
+// ---------------------------------------------------------------------------
+const KEYS = [
+  ['esc', 'Esc', '\x1b'],
+  ['tab', 'Tab', '\t'],
+  ['ctrl', 'Ctrl', null],
+  ['ctrl-c', '^C', '\x03'],
+  ['left', '←', '\x1b[D'],
+  ['up', '↑', '\x1b[A'],
+  ['down', '↓', '\x1b[B'],
+  ['right', '→', '\x1b[C'],
+  ['pipe', '|', '|'],
+  ['tilde', '~', '~'],
+  ['slash', '/', '/'],
+];
+let ctrlArmed = false;
+let ctrlButton = null;
+
+function setCtrl(on) {
+  ctrlArmed = on;
+  ctrlButton?.setAttribute('aria-pressed', String(on));
+}
+
+/** With the sticky Ctrl armed, turn the next typed letter into its control character (a → ^A). */
+function applyCtrl(data) {
+  if (!ctrlArmed) return data;
+  setCtrl(false);
+  if (data.length !== 1) return data;
+  const code = data.toUpperCase().charCodeAt(0);
+  return code >= 64 && code <= 95 ? String.fromCharCode(code - 64) : data;
+}
+
+function initTermKeys(bar) {
+  for (const [key, label, seq] of KEYS) {
+    const b = Object.assign(document.createElement('button'), { textContent: label, type: 'button' });
+    b.dataset.key = key;
+    b.setAttribute('aria-label', key === 'ctrl-c' ? 'Ctrl+C (interrupt)' : key);
+    // Keep the focus (and the on-screen keyboard) in the terminal.
+    b.addEventListener('mousedown', (e) => e.preventDefault());
+    b.addEventListener('click', () => {
+      if (!activeTab) return;
+      if (seq === null) {
+        setCtrl(!ctrlArmed);
+      } else {
+        setCtrl(false);
+        activeTab.writer?.write(seq).catch(() => {});
+      }
+      if (document.activeElement?.closest?.('#term')) activeTab.term.focus();
+    });
+    if (seq === null) {
+      ctrlButton = b;
+      b.setAttribute('aria-pressed', 'false');
+    }
+    bar.appendChild(b);
+  }
 }
