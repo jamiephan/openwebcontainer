@@ -75,10 +75,10 @@ Object.assign(process, {
     unicode: '16.0',
     acorn: '8.15.0',
     undici: '6.23.0',
-    owc: '0.1.0', // x-release-please-version
+    owc: '0.2.0', // x-release-please-version
     // Feature-detection key used by packages (e.g. Next.js SWC) to choose their WebAssembly
     // builds over native binaries in in-browser Node runtimes.
-    webcontainer: '0.1.0', // x-release-please-version
+    webcontainer: '0.2.0', // x-release-please-version
   },
   arch: 'x64',
   platform: 'linux',
