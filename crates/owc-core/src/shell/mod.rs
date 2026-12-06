@@ -46,6 +46,10 @@ pub struct Shell {
     pub aliases: RefCell<HashMap<String, String>>,
     pub tty: Option<Rc<Tty>>,
     pub interactive: bool,
+    /// Job control: this shell (or a fork of it) owns the TTY's foreground process group.
+    /// Only interactive shells do it, like POSIX shells; a script shell (`sh -c`, npm scripts)
+    /// sharing the TTY must leave the foreground group alone or ^C would miss its children.
+    pub job_control: bool,
     pub exit: Cell<Option<i32>>,
     pub brk: Cell<u32>,
     pub cont: Cell<u32>,
@@ -103,6 +107,7 @@ impl Shell {
             aliases: RefCell::new(HashMap::new()),
             tty: ctx.stdin.tty().cloned(),
             interactive,
+            job_control: interactive,
             exit: Cell::new(None),
             brk: Cell::new(0),
             cont: Cell::new(0),
@@ -128,6 +133,7 @@ impl Shell {
             aliases: RefCell::new(self.aliases.borrow().clone()),
             tty: self.tty.clone(),
             interactive: false,
+            job_control: self.job_control,
             exit: Cell::new(None),
             brk: Cell::new(0),
             cont: Cell::new(0),
@@ -281,7 +287,7 @@ fn exec_pipeline(sh: Rc<Shell>, pl: Pipeline, io: Io, job: Rc<JobCtx>) -> ShFut 
             let results = futures::future::join_all(futs).await;
             *results.last().unwrap_or(&0)
         };
-        if job.foreground {
+        if job.foreground && sh.job_control {
             if let Some(t) = &sh.tty {
                 t.fg_pgid.set(sh.pgid);
             }
@@ -512,7 +518,7 @@ async fn exec_simple(sh: Rc<Shell>, s: Simple, io: Io, job: Rc<JobCtx>, in_pipel
         // Job control (a process group per job) only in interactive shells, like POSIX shells;
         // scripts (`sh -c`, npm scripts) keep children in the shell's group so killing the
         // group stops everything they started.
-        pgid: if sh.interactive { job.pgid.get() } else { Some(sh.k.pgid_of(sh.pid).unwrap_or(sh.pid)) },
+        pgid: if sh.job_control { job.pgid.get() } else { Some(sh.k.pgid_of(sh.pid).unwrap_or(sh.pid)) },
     };
     // Make sure the TTY is in cooked mode for the child.
     if let Some(t) = &sh.tty {
@@ -532,7 +538,7 @@ async fn exec_simple(sh: Rc<Shell>, s: Simple, io: Io, job: Rc<JobCtx>, in_pipel
     if job.pgid.get().is_none() {
         job.pgid.set(Some(pid));
     }
-    if job.foreground {
+    if job.foreground && sh.job_control {
         if let Some(t) = &sh.tty {
             t.fg_pgid.set(job.pgid.get().unwrap_or(pid));
         }

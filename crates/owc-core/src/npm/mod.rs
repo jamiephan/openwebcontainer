@@ -13,7 +13,7 @@ pub mod tar;
 use crate::kernel::host::FetchRequest;
 use crate::kernel::{Ctx, Env, Kernel, SpawnOpts};
 use crate::path;
-use crate::vfs::WriteOpts;
+use crate::vfs::{Vfs, WriteOpts};
 use futures::future::LocalBoxFuture;
 use futures::stream::{self, StreamExt};
 use node_semver::{Range, Version};
@@ -169,6 +169,43 @@ async fn fetch_tarball(k: &Kernel, url: &str) -> Result<Rc<Vec<u8>>, String> {
         k.host().sleep(300.0 * (attempt + 1) as f64).await;
     }
     Err(last_err)
+}
+
+/// Bytes inflated or written per slice while extracting a package, between yields to the page.
+const EXTRACT_SLICE: u64 = 8 << 20;
+
+/// Write tar entries (paths still prefixed with "package/") below `dest`.
+fn write_entries(vfs: &mut Vfs, dest: &str, raw: &[u8], entries: &[tar::TarEntry]) -> Result<(), String> {
+    for e in entries {
+        // strip the first path component ("package/")
+        let rel = match e.path.split_once('/') {
+            Some((_, r)) => r,
+            None => continue,
+        };
+        if rel.is_empty() || rel.split('/').any(|c| c == "..") {
+            continue;
+        }
+        let p = path::join(dest, rel);
+        match e.kind {
+            b'0' => {
+                let _ = vfs.mkdir(&path::dirname(&p), true);
+                vfs.write_file(&p, &raw[e.data.clone()], WriteOpts::overwrite())
+                    .map_err(|er| format!("{}: {}", p, er))?;
+                if e.mode & 0o111 != 0 {
+                    let _ = vfs.chmod(&p, 0o755);
+                }
+            }
+            b'5' => {
+                let _ = vfs.mkdir(&p, true);
+            }
+            b'2' => {
+                let _ = vfs.mkdir(&path::dirname(&p), true);
+                let _ = vfs.symlink(&e.link, &p);
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 fn verify_integrity(data: &[u8], integrity: Option<&str>, shasum: Option<&str>) -> Result<(), String> {
@@ -659,7 +696,18 @@ pub async fn install(ctx: &Ctx, root: &str, opts: InstallOpts) -> Result<usize, 
                     let data = fetch_tarball(k, &n.resolved).await?;
                     verify_integrity(&data, n.integrity.as_deref(), n.shasum.as_deref())
                         .map_err(|e| format!("{}@{}: {}", n.name, n.version, e))?;
-                    let raw = tar::gunzip(&data)?;
+                    // The kernel runs on the page's main thread: inflate and write big packages
+                    // (next is ~130 MB unpacked) in slices and yield in between, so the page stays
+                    // responsive during `npm install`.
+                    let raw = if tar::is_gzip(&data) {
+                        let mut g = tar::Gunzip::new(&data);
+                        while g.step(EXTRACT_SLICE)? {
+                            k.0.host.sleep(0.0).await;
+                        }
+                        g.finish()
+                    } else {
+                        data.to_vec()
+                    };
                     let entries = tar::untar(&raw)?;
                     let dest = path::join(root, &n.path);
                     k.with_vfs(|vfs| -> Result<(), String> {
@@ -670,38 +718,26 @@ pub async fn install(ctx: &Ctx, root: &str, opts: InstallOpts) -> Result<usize, 
                                 let _ = vfs.rm(&path::join(&dest, &entry), true, true);
                             }
                         }
-                        vfs.mkdir(&dest, true).map_err(|e| e.to_string())?;
-                        for e in &entries {
-                            // strip the first path component ("package/")
-                            let rel = match e.path.split_once('/') {
-                                Some((_, r)) => r,
-                                None => continue,
-                            };
-                            if rel.is_empty() || rel.split('/').any(|c| c == "..") {
-                                continue;
-                            }
-                            let p = path::join(&dest, rel);
-                            match e.kind {
-                                b'0' => {
-                                    let _ = vfs.mkdir(&path::dirname(&p), true);
-                                    vfs.write_file(&p, &e.data, WriteOpts::overwrite())
-                                        .map_err(|er| format!("{}: {}", p, er))?;
-                                    if e.mode & 0o111 != 0 {
-                                        let _ = vfs.chmod(&p, 0o755);
-                                    }
-                                }
-                                b'5' => {
-                                    let _ = vfs.mkdir(&p, true);
-                                }
-                                b'2' => {
-                                    let _ = vfs.mkdir(&path::dirname(&p), true);
-                                    let _ = vfs.symlink(&e.link, &p);
-                                }
-                                _ => {}
-                            }
-                        }
-                        Ok(())
+                        vfs.mkdir(&dest, true).map(|_| ()).map_err(|e| e.to_string())
                     })?;
+                    let mut rest = &entries[..];
+                    while !rest.is_empty() {
+                        // About EXTRACT_SLICE bytes of files per batch (at least one entry).
+                        let mut bytes = 0u64;
+                        let cut = rest
+                            .iter()
+                            .position(|e| {
+                                bytes += e.data.len() as u64;
+                                bytes > EXTRACT_SLICE
+                            })
+                            .map_or(rest.len(), |i| i.max(1));
+                        let (batch, tail) = rest.split_at(cut);
+                        rest = tail;
+                        k.with_vfs(|vfs| write_entries(vfs, &dest, &raw, batch))?;
+                        if !rest.is_empty() {
+                            k.0.host.sleep(0.0).await;
+                        }
+                    }
                     Ok::<(), String>(())
                 }
                 .await;

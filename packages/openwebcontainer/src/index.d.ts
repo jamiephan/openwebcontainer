@@ -118,6 +118,7 @@ export declare class WebContainer {
   previewUrl(port: number): string;
   /** OpenWebContainer extension: debugging info. */
   stats(): { bytes: number; inodes: number; processes: Array<{ pid: number; ppid: number; argv: string[]; cwd: string; kind: 'worker' | 'native' }>; proxy: string | null };
+  /** Stop every process and release the container; boot() may be called again afterwards. */
   teardown(): void;
 }
 

@@ -1,7 +1,7 @@
 // Files pane: a collapsible tree of the container's working directory with create / rename /
 // delete / download, uploads (files, folders, drag & drop from the OS), moving entries by drag,
 // and importing a folder from the computer via the File System Access API (+ saving back).
-import { icon, showMenu, choose } from './ui.js';
+import { icon, fileIcon, showMenu, choose } from './ui.js';
 import {
   join, dirname, basename, readDirectoryHandle, readDroppedEntries, fileListItems, writeItems, syncToHandle,
   formatBytes, SKIP_DIRS,
@@ -68,7 +68,7 @@ export function createExplorer({ wc, status, editor, onReplaceProject = async ()
     more.appendChild(icon('ellipsis'));
     li.append(
       r.dir ? icon(r.open ? 'chevron-down' : 'chevron-right', 'twisty') : icon('', 'twisty'),
-      icon(r.dir ? 'folder' : 'file', 'kind'),
+      r.dir ? icon('folder', 'kind') : fileIcon(r.name, 'kind'),
       name,
       more,
     );

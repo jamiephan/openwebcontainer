@@ -2,6 +2,7 @@
 // switching), Ctrl/⌘+S saves into the container, open files follow changes made on disk.
 import { monaco, languageFor } from './monaco.js';
 import { isBinary, formatBytes, basename } from './fsutil.js';
+import { fileIcon } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
 const IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', ico: 'image/x-icon', avif: 'image/avif', bmp: 'image/bmp' };
@@ -37,7 +38,7 @@ export function createEditor({ wc, status, onDirtyChange = () => {}, onDownload 
 
   function render() {
     const doc = docs.get(current);
-    label.textContent = current ?? '—';
+    label.replaceChildren(...(current ? [fileIcon(basename(current)), current] : ['—']));
     label.title = current ? `${wc.workdir}/${current}` : '';
     label.classList.toggle('dirty', isDirty(doc));
     const binary = doc?.binary;

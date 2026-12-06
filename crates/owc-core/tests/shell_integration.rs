@@ -208,6 +208,30 @@ fn closing_terminal_hangs_up_background_jobs() {
     assert!(!k.is_alive(job), "background job survived its terminal: {:?}", k.list_processes());
 }
 
+/// ^C in a terminal must reach every process of the foreground job, also when the job is a
+/// script (`sh -c`, like `npm run dev` -> `sh -c vite`) or a pipeline, and leave the shell alive.
+#[test]
+fn ctrl_c_stops_scripts_and_pipelines() {
+    for line in [&b"sh -c \"sh -c cat\"\r"[..], b"cat | cat\r", b"sh -c cat & sh -c cat\r"] {
+        let (mut pool, _host, k) = setup();
+        let sh = k.api_spawn("jsh", vec![], None, None, Some((80, 24)), 15).unwrap();
+        pool.run_until_stalled();
+        k.api_input(sh, line);
+        pool.run_until_stalled();
+        let cmd = String::from_utf8_lossy(line);
+        let running = |k: &Kernel| k.list_processes().iter().filter(|p| p["argv"][0] != "jsh").count();
+        assert!(running(&k) >= 2, "{cmd}: job not started: {:?}", k.list_processes());
+        k.api_input(sh, b"\x03");
+        pool.run_until_stalled();
+        assert!(k.is_alive(sh), "{cmd}: ^C killed the shell");
+        let left: Vec<String> =
+            k.list_processes().iter().filter(|p| p["argv"][0] != "jsh").map(|p| p["argv"].to_string()).collect();
+        // A background job (`&`) is not in the foreground group, so it survives ^C.
+        let expected = if line.contains(&b'&') { 2 } else { 0 };
+        assert_eq!(left.len(), expected, "{cmd}: after ^C: {left:?}");
+    }
+}
+
 #[test]
 fn api_kill_stops_the_whole_process_group() {
     let (mut pool, _host, k) = setup();

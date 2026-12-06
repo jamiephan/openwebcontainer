@@ -16,6 +16,9 @@
         <strong>OpenWebContainer</strong>
         <span class="tag">Rust + WASM</span>
         <a class="nav" href="examples/" title="Small single-purpose examples of the API">Examples</a>
+        <a class="nav github" href="https://github.com/jamiephan/openwebcontainer" target="_blank" rel="noopener" title="Source code, docs and issues on GitHub">
+          <span class="ci" aria-hidden="true">&#xea84;</span>jamiephan/openwebcontainer
+        </a>
       </div>
       <div class="templates">
         <label for="template">Template</label>
@@ -54,11 +57,21 @@
       <section class="preview">
         <div class="pane-title">
           <span>Preview</span>
-          <input id="url" readonly placeholder="waiting for a server…" />
+          <input id="url" placeholder="waiting for a server…" spellcheck="false" autocomplete="off" title="Preview address: type a path (e.g. /api) and press Enter" disabled />
           <button id="reload" title="Reload">⟳</button>
           <a id="open" target="_blank" rel="noopener" title="Open in new tab">↗</a>
         </div>
-        <iframe id="preview" title="preview"></iframe>
+        <div class="preview-body">
+          <iframe id="preview" title="preview"></iframe>
+          <div id="preview-placeholder" class="preview-placeholder busy" role="status" aria-live="polite">
+            <div class="spinner" aria-hidden="true"></div>
+            <p id="preview-message">Booting WebContainer…</p>
+            <p class="preview-note">
+              OpenWebContainer is open source:
+              <a href="https://github.com/jamiephan/openwebcontainer" target="_blank" rel="noopener">github.com/jamiephan/openwebcontainer</a>
+            </p>
+          </div>
+        </div>
       </section>
       <section class="terminal">
         <div class="pane-title term-bar">

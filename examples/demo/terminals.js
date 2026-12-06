@@ -19,7 +19,7 @@ let tabSeq = 0;
 
 export function initTerminals(container) {
   wc = container;
-  $('new-tab').onclick = () => newTab();
+  $('new-tab').onclick = () => wc && newTab();
   new ResizeObserver(() => fitTab(activeTab)).observe($('term'));
 }
 
@@ -66,6 +66,10 @@ export async function newTab({ focus = true } = {}) {
   else fit.fit();
 
   tab.shell = await wc.spawn('jsh', { terminal: { cols: term.cols, rows: term.rows } });
+  if (tab.closed) {
+    tab.shell.kill(); // closed (e.g. by a template switch) while the shell was starting
+    return tab;
+  }
   tab.shell.output.pipeTo(new WritableStream({ write: (d) => term.write(d) })).catch(() => {});
   tab.writer = tab.shell.input.getWriter();
   term.onData((d) => tab.writer.write(d).catch(() => {}));
@@ -95,6 +99,19 @@ function fitTab(tab) {
   tab.shell?.resize({ cols: tab.term.cols, rows: tab.term.rows });
 }
 
+/**
+ * Close every terminal (killing its shell) and detach from the container, e.g. before tearing
+ * it down. `attachTerminals()` binds the next container; until then no new tab is opened.
+ */
+export function closeAllTabs() {
+  wc = null;
+  for (const tab of [...tabs]) closeTab(tab);
+}
+
+export function attachTerminals(container) {
+  wc = container;
+}
+
 export function closeTab(tab) {
   if (tab.closed) return;
   tab.closed = true;
@@ -108,7 +125,7 @@ export function closeTab(tab) {
     activeTab = null;
     if (tabs.length) selectTab(tabs[Math.min(i, tabs.length - 1)]);
   }
-  if (!tabs.length) newTab(); // always keep one terminal around
+  if (!tabs.length && wc) newTab(); // always keep one terminal around
 }
 
 /** Run a command in the first terminal: ^C stops whatever runs there, ^U clears half-typed input. */

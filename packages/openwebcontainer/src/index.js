@@ -88,6 +88,7 @@ class FileSystemAPI {
     this._wc = wc;
   }
   get _k() {
+    this._wc._assertAlive();
     return this._wc._kernel;
   }
   async readFile(path, encoding) {
@@ -383,6 +384,7 @@ export class WebContainer {
   }
 
   _onKernelEvent(name, data) {
+    if (this._tornDown) return;
     switch (name) {
       case 'exit': {
         const w = this._exitWaiters.get(data.pid);
@@ -549,13 +551,14 @@ export class WebContainer {
         }, 0);
       });
     });
-    const kernel = this._kernel;
+    // After teardown the process is gone (and the kernel freed): its handle becomes a no-op.
+    const kernel = () => (this._tornDown ? null : this._kernel);
     const input = new WritableStream({
       write(chunk) {
-        kernel.input(pid, typeof chunk === 'string' ? enc.encode(chunk) : new Uint8Array(chunk));
+        kernel()?.input(pid, typeof chunk === 'string' ? enc.encode(chunk) : new Uint8Array(chunk));
       },
       close() {
-        kernel.closeInput(pid);
+        kernel()?.closeInput(pid);
       },
     });
     return {
@@ -563,8 +566,8 @@ export class WebContainer {
       output,
       input,
       exit,
-      kill: (signal = 'SIGKILL') => kernel.kill(pid, signal),
-      resize: ({ cols, rows }) => kernel.resize(pid, cols, rows),
+      kill: (signal = 'SIGKILL') => kernel()?.kill(pid, signal),
+      resize: ({ cols, rows }) => kernel()?.resize(pid, cols, rows),
     };
   }
 
@@ -589,6 +592,7 @@ export class WebContainer {
   }
 
   get workdir() {
+    this._assertAlive();
     return this._kernel.workdir();
   }
 
@@ -598,6 +602,7 @@ export class WebContainer {
 
   /** Debug info: processes and filesystem usage. */
   stats() {
+    this._assertAlive();
     return { ...JSON.parse(this._kernel.stats()), processes: JSON.parse(this._kernel.processes()), proxy: this._config.proxyUrl };
   }
 
@@ -612,6 +617,18 @@ export class WebContainer {
     navigator.serviceWorker.removeEventListener('message', this._onSwMessage);
     for (const [, w] of this._exitWaiters) w(-1);
     this._exitWaiters.clear();
+    // Nothing from this instance may reach the embedder after teardown (e.g. a pending
+    // 'server-ready' for a port that was opened just before).
+    for (const t of this._readyTimers.values()) clearTimeout(t);
+    this._readyTimers.clear();
+    this._ports.clear();
+    this._watchers.clear();
+    this._listeners.clear();
+    // Release the kernel (VFS, processes): every boot creates a new one in the shared wasm
+    // instance, so a page that tears down and boots again would otherwise keep each old one.
+    try {
+      this._kernel.free();
+    } catch {}
     if (WebContainer._instance === this) WebContainer._instance = null;
   }
 

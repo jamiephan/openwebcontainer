@@ -5,8 +5,66 @@ const CODICONS = {
   'folder-opened': 0xeaf7, 'save-all': 0xeb49, refresh: 0xeb37, 'collapse-all': 0xeac5,
   eye: 0xea70, 'eye-closed': 0xeae7, ellipsis: 0xea7c, 'chevron-right': 0xeab6, 'chevron-down': 0xeab4,
   file: 0xea7b, folder: 0xea83, 'file-binary': 0xeae8, trash: 0xea81, edit: 0xea73, download: 0xec74,
-  'go-to-file': 0xea94,
+  'go-to-file': 0xea94, github: 0xea84, package: 0xeb29, lock: 0xea75, json: 0xeb0f, markdown: 0xeb1d,
+  code: 0xeac4, 'symbol-color': 0xeb5c, 'file-media': 0xeaea, 'source-control': 0xea68, key: 0xeb11,
+  gear: 0xeaf8, terminal: 0xea85, 'file-text': 0xec5e, law: 0xeb12, 'file-zip': 0xeaef, 'file-pdf': 0xeaeb,
 };
+
+// File-type icons for the tree: [codicon or short text badge, color]. Exact names win over
+// patterns, patterns over extensions.
+const FILE_NAMES = {
+  'package.json': ['package', '#e05d44'],
+  'package-lock.json': ['lock', '#8b95a3'], 'yarn.lock': ['lock', '#8b95a3'], 'pnpm-lock.yaml': ['lock', '#8b95a3'], 'bun.lock': ['lock', '#8b95a3'],
+  '.gitignore': ['source-control', '#f1502f'], _gitignore: ['source-control', '#f1502f'], '.gitattributes': ['source-control', '#f1502f'],
+  '.npmrc': ['gear', '#e05d44'], '.editorconfig': ['gear', '#8b95a3'], dockerfile: ['gear', '#2496ed'],
+  license: ['law', '#d0b344'], 'license.md': ['law', '#d0b344'], 'license.txt': ['law', '#d0b344'],
+};
+const FILE_PATTERNS = [
+  [/^\.env(\..*)?$/, ['key', '#e5c07b']],
+  [/^(ts|js)config(\..*)?\.json$/, ['gear', '#3178c6']],
+  [/(^|\.)(config|rc)\.[cm]?[jt]s$|^\.[\w-]+rc(\.json)?$/, ['gear', '#8b95a3']],
+  [/\.d\.[cm]?ts$/, ['TS', '#3178c6']],
+];
+const FILE_EXTS = {
+  js: ['JS', '#e8d44d'], mjs: ['JS', '#e8d44d'], cjs: ['JS', '#e8d44d'],
+  ts: ['TS', '#3178c6'], mts: ['TS', '#3178c6'], cts: ['TS', '#3178c6'],
+  jsx: ['JSX', '#61dafb'], tsx: ['TSX', '#61dafb'],
+  vue: ['V', '#41b883'], svelte: ['S', '#ff3e00'], astro: ['A', '#ff5d01'],
+  json: ['json', '#cbcb41'], jsonc: ['json', '#cbcb41'], json5: ['json', '#cbcb41'],
+  md: ['markdown', '#519aba'], mdx: ['markdown', '#519aba'],
+  html: ['code', '#e37933'], htm: ['code', '#e37933'],
+  css: ['symbol-color', '#42a5f5'], scss: ['symbol-color', '#f55385'], sass: ['symbol-color', '#f55385'], less: ['symbol-color', '#4b79bf'],
+  png: ['file-media', '#a074c4'], jpg: ['file-media', '#a074c4'], jpeg: ['file-media', '#a074c4'], gif: ['file-media', '#a074c4'],
+  webp: ['file-media', '#a074c4'], avif: ['file-media', '#a074c4'], ico: ['file-media', '#a074c4'], bmp: ['file-media', '#a074c4'],
+  svg: ['file-media', '#ffb13b'],
+  yaml: ['gear', '#cb171e'], yml: ['gear', '#cb171e'], toml: ['gear', '#9c4221'], ini: ['gear', '#8b95a3'],
+  sh: ['terminal', '#89e051'], bash: ['terminal', '#89e051'],
+  txt: ['file-text', '#8b95a3'], log: ['file-text', '#8b95a3'],
+  zip: ['file-zip', '#8b95a3'], gz: ['file-zip', '#8b95a3'], tgz: ['file-zip', '#8b95a3'], tar: ['file-zip', '#8b95a3'],
+  pdf: ['file-pdf', '#e05d44'], wasm: ['file-binary', '#654ff0'],
+  py: ['PY', '#3572a5'], rs: ['RS', '#dea584'], go: ['GO', '#00add8'],
+};
+
+/** Icon element for a file (by name), coloured by type; falls back to the generic file glyph. */
+export function fileIcon(name, className = '') {
+  const lower = name.toLowerCase();
+  const ext = lower.includes('.') ? lower.slice(lower.lastIndexOf('.') + 1) : '';
+  const [glyph, color] =
+    FILE_NAMES[lower] ?? FILE_PATTERNS.find(([re]) => re.test(lower))?.[1] ?? FILE_EXTS[ext] ?? ['file', ''];
+  let el;
+  if (glyph in CODICONS) {
+    el = icon(glyph, className);
+  } else {
+    // Short text badge (JS, TS, V…) for languages codicons have no glyph for.
+    el = document.createElement('span');
+    el.className = `ci badge ${className}`.trim();
+    el.setAttribute('aria-hidden', 'true');
+    el.dataset.len = String(glyph.length);
+    el.textContent = glyph;
+  }
+  if (color) el.style.color = color;
+  return el;
+}
 
 /** A `<span>` rendering a codicon by name. */
 export function icon(name, className = '') {

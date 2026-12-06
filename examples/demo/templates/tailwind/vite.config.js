@@ -1,4 +1,4 @@
 import { defineConfig } from 'vite';
-import tailwindcss from '@tailwindcss/vite';
 
-export default defineConfig({ plugins: [tailwindcss()] });
+// Tailwind CSS runs as a PostCSS plugin (postcss.config.js), which Vite picks up on its own.
+export default defineConfig({});

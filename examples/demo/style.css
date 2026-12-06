@@ -19,6 +19,8 @@ header {
 .brand { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .nav { color: var(--dim); font-size: 12px; text-decoration: none; }
 .nav:hover { color: var(--accent); }
+.nav.github { display: inline-flex; align-items: center; gap: 4px; }
+.nav.github .ci { font-size: 14px; width: 14px; }
 .tag { font-size: 11px; color: var(--dim); border: 1px solid var(--line); padding: 1px 6px; border-radius: 10px; }
 .templates { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 .templates label { color: var(--dim); }
@@ -48,6 +50,7 @@ section { background: var(--panel); display: flex; flex-direction: column; min-w
 .pane-title .hint { margin-left: auto; font-size: 11px; }
 .pane-title button, .pane-title a { padding: 0 6px; color: var(--dim); text-decoration: none; border: 1px solid var(--line); border-radius: 6px; }
 #url { flex: 1; min-width: 0; font-size: 12px; color: var(--dim); }
+#url:focus { color: var(--fg); border-color: var(--accent); outline: 0; }
 
 /* Codicon glyphs (the font is bundled with Monaco, see demo.css). */
 .ci { font: normal 16px/1 codicon; display: inline-block; width: 16px; text-align: center; flex-shrink: 0; user-select: none; }
@@ -79,6 +82,14 @@ section { background: var(--panel); display: flex; flex-direction: column; min-w
 #tree .twisty { color: var(--dim); }
 #tree .kind { color: #7d8896; font-size: 14px; }
 #tree li.dir .kind { color: #c9a75f; }
+/* Text badges (JS, TS, V…) for file types codicons have no glyph for. */
+.ci.badge, #tree .kind.badge {
+  font: 700 7px/16px ui-sans-serif, system-ui, sans-serif; letter-spacing: -.3px; text-align: center; overflow: hidden;
+}
+.ci.badge[data-len="1"], #tree .kind.badge[data-len="1"] { font-size: 11px; }
+.ci.badge[data-len="2"], #tree .kind.badge[data-len="2"] { font-size: 9px; }
+#filename { display: flex; align-items: center; gap: 5px; }
+#filename .ci:not(.badge) { font-size: 14px; }
 #tree .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #tree li.dirty .name::after { content: " ●"; color: var(--accent); }
 #tree .more { display: none; border: 0; background: transparent; color: var(--dim); padding: 1px 2px; line-height: 0; border-radius: 4px; }
@@ -88,7 +99,7 @@ section { background: var(--panel); display: flex; flex-direction: column; min-w
 #tree li.empty { padding: 10px 12px; color: var(--dim); font-family: ui-sans-serif, system-ui, sans-serif; white-space: normal; }
 
 /* Editor pane */
-#filename { overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
+#filename { overflow: hidden; text-overflow: ellipsis; color: var(--fg); min-width: 0; }
 #filename.dirty::after { content: " ●"; color: var(--accent); }
 #editor-wrap { flex: 1; min-height: 0; position: relative; background: var(--bg); }
 #editor { position: absolute; inset: 0; }
@@ -126,7 +137,25 @@ dialog.chooser h3 { margin: 0 0 8px; font-size: 14px; }
 dialog.chooser p { margin: 0 0 16px; color: var(--dim); }
 .chooser-buttons { display: flex; gap: 8px; justify-content: flex-end; }
 button.primary { background: #1f6feb; border-color: #1f6feb; color: #fff; }
-#preview { flex: 1; border: 0; background: #fff; }
+.preview-body { flex: 1; min-height: 0; position: relative; display: flex; }
+/* color-scheme: light makes the browser give pages with a dark scheme (e.g. Chrome's JSON viewer in
+   dark mode: light text, transparent canvas) their own opaque canvas instead of our white. */
+#preview { flex: 1; border: 0; background: #fff; color-scheme: light; }
+.preview-placeholder {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 12px; padding: 24px; text-align: center; background: var(--bg); color: var(--dim);
+}
+.preview-placeholder[hidden] { display: none; }
+.preview-placeholder p { margin: 0; max-width: 360px; }
+.preview-placeholder .preview-note { font-size: 11px; margin-top: 12px; }
+.preview-placeholder a { color: var(--accent); }
+.preview-placeholder .spinner {
+  display: none; width: 28px; height: 28px; border-radius: 50%;
+  border: 3px solid var(--line); border-top-color: var(--accent); animation: spin .8s linear infinite;
+}
+.preview-placeholder.busy .spinner { display: block; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .preview-placeholder .spinner { animation-duration: 2.4s; } }
 #term { flex: 1; min-height: 0; position: relative; background: #0b0e12; }
 #term .term-view { position: absolute; inset: 4px 6px; display: none; }
 #term .term-view.active { display: block; }

@@ -418,6 +418,25 @@ pub fn npm_accept_variant(accept: Option<&str>) -> &'static str {
     }
 }
 
+/// Encoding to compress an npm metadata response with, from the client's Accept-Encoding.
+/// Metadata is large JSON (typescript's abbreviated packument is ~9 MB, ~1.7 MB gzipped) whose
+/// content type Cloudflare does not compress on its own, and cached copies come back decoded.
+pub fn pick_encoding(accept_encoding: Option<&str>) -> Option<&'static str> {
+    let mut gzip = false;
+    for item in accept_encoding?.split(',') {
+        let mut parts = item.split(';');
+        let name = parts.next().unwrap_or("").trim().to_ascii_lowercase();
+        let refused =
+            parts.any(|p| p.trim().strip_prefix("q=").and_then(|q| q.trim().parse::<f32>().ok()) == Some(0.0));
+        match name.as_str() {
+            "br" if !refused => return Some("br"),
+            "gzip" if !refused => gzip = true,
+            _ => {}
+        }
+    }
+    gzip.then_some("gzip")
+}
+
 pub const TARBALL_CACHE_CONTROL: &str = "public, max-age=31536000, immutable";
 pub const METADATA_CACHE_CONTROL: &str = "public, max-age=300";
 
@@ -763,5 +782,15 @@ mod tests {
         let t = truncate_close_reason(&long);
         assert!(t.len() <= 123);
         assert!(long.starts_with(&t));
+    }
+
+    #[test]
+    fn picks_metadata_encoding() {
+        assert_eq!(pick_encoding(Some("gzip, deflate, br, zstd")), Some("br"));
+        assert_eq!(pick_encoding(Some("gzip, deflate")), Some("gzip"));
+        assert_eq!(pick_encoding(Some("br;q=0, gzip;q=0.5")), Some("gzip"));
+        assert_eq!(pick_encoding(Some("identity")), None);
+        assert_eq!(pick_encoding(Some("gzip;q=0")), None);
+        assert_eq!(pick_encoding(None), None);
     }
 }

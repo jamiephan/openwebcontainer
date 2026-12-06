@@ -267,10 +267,13 @@ async fn handle_npm(req: &Request, url: &Url, method: &str, cfg: &Config, ctx: &
         url.query().map(|q| format!("?{q}")).unwrap_or_default()
     );
 
+    // Metadata (JSON) goes out in an encoding the client accepts. Tarballs are gzip data already.
+    let encoding =
+        (!tarball).then(|| logic::pick_encoding(req.headers().get("accept-encoding").ok().flatten().as_deref()));
     let cache = Cache::default();
     if cacheable {
         if let Ok(Some(hit)) = cache.get(cache_key.as_str(), false).await {
-            return rebuild(hit, "HIT");
+            return compress(rebuild(hit, "HIT")?, encoding);
         }
     }
 
@@ -313,7 +316,26 @@ async fn handle_npm(req: &Request, url: &Url, method: &str, cfg: &Config, ctx: &
             });
         }
     }
-    Ok(response)
+    compress(response, encoding)
+}
+
+/// Set the Content-Encoding of a metadata response (`encoding`: None = not metadata, leave as
+/// is; Some(None) = identity). The body a worker sees is always decoded and the runtime encodes
+/// it on the way out per this header, so it must follow the client's Accept-Encoding, not the
+/// upstream's (the registry answers the runtime's `br`, which cached copies keep).
+fn compress(mut resp: Response, encoding: Option<Option<&str>>) -> Result<Response> {
+    let Some(encoding) = encoding else { return Ok(resp) };
+    let empty = null_body_status(resp.status_code());
+    let headers = resp.headers_mut();
+    headers.append("vary", "accept-encoding")?;
+    if !empty {
+        headers.delete("content-length")?;
+        match encoding {
+            Some(e) => headers.set("content-encoding", e)?,
+            None => headers.delete("content-encoding")?,
+        }
+    }
+    Ok(resp)
 }
 
 /// Fetch following redirects (npm registry may redirect tarballs to a CDN).

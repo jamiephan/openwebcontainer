@@ -209,6 +209,10 @@ Object.assign(process, {
       sys('ps').find?.((p) => p.pid === pid);
       return true;
     }
+    // Signalling ourselves: tell the kernel about handler changes first (they are otherwise
+    // synced in a microtask). `process.once('SIGINT', () => { cleanup(); process.kill(process.pid,
+    // 'SIGINT'); })` — as Vite does — relies on the default action (exit) applying by then.
+    if (pid === process.pid) syncSignals();
     sys('kill', { pid, signal });
     return true;
   },
