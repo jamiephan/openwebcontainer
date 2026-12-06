@@ -63,7 +63,7 @@ Versions follow [SemVer](https://semver.org/) and are managed by
 | Setting | Why |
 |---|---|
 | Secrets `CLOUDFLARE_API_TOKEN` (template *Edit Cloudflare Workers*) and `CLOUDFLARE_ACCOUNT_ID` | Cloudflare deploys (skipped with a notice until set) |
-| Secret `NPM_TOKEN` (granular, publish rights for `openwebcontainer`) | npm publish (skipped until set) |
+| npm Trusted Publisher on npmjs.com (repo `jamiephan/openwebcontainer`, workflow `release.yml`) | npm publish via OIDC, no token |
 | Secret `RELEASE_PLEASE_TOKEN` (optional; fine-grained PAT with *contents* + *pull requests* write) | Lets CI run on release PRs; without it, push an empty commit to the release PR or re-run checks manually |
 | *Settings → Actions → General → Allow GitHub Actions to create and approve pull requests* | Required for release-please with the default token |
 | Branch protection on `main`: require *CI passed* and *Conventional Commit title*, squash merge only | Keeps `main` releasable |
