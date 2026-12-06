@@ -38,6 +38,16 @@ export const templates = {
     command: 'npm install && npm run dev',
     test: { port: 5173, expect: 'SvelteKit app' },
   },
+  'react-router': {
+    label: 'React Router (framework)',
+    group: 'Full-stack',
+    // React Router 7: `react-router dev` 8 relaunches itself as `node --conditions=development`,
+    // and the container's module resolver does not support custom conditions yet
+    source: 'npx create-react-router@7',
+    open: 'app/routes/home.tsx',
+    command: 'npm install && npm run dev',
+    test: { port: 5173, expect: "What's next?" },
+  },
   next: {
     label: 'Next.js',
     group: 'Full-stack',
