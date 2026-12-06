@@ -178,4 +178,4 @@ jobs:
         with:
           name: release
       - name: npm publish
-        run: npm publish release/openwebcontainer-*.tgz --access public
+        run: npm publish ./release/openwebcontainer-*.tgz --access public
