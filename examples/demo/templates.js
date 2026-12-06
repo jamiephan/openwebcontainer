@@ -132,7 +132,9 @@ export const templates = {
   angular: {
     label: 'Angular',
     group: 'Frontend',
-    source: 'npx @angular/cli@latest new --defaults',
+    // changes: `"analytics": false` in angular.json (what `ng analytics disable` writes), so the
+    // first `ng serve` in the terminal doesn't stop at the usage-data prompt
+    source: 'npx @angular/cli@latest new ng-app --defaults',
     open: 'src/app/app.html',
     command: 'npm install && npm start',
     test: { port: 4200, expect: 'Congratulations! Your app is running.' },
