@@ -64,7 +64,7 @@ Object.assign(process, {
     openssl: '3.0.15+quic',
     napi: '9',
     unicode: '15.1',
-    owc: '0.1.0',
+    owc: '0.1.0', // x-release-please-version
   },
   arch: 'x64',
   platform: 'linux',

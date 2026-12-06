@@ -107,9 +107,7 @@ pub(crate) fn unicode_ws_len(src: &[u8], i: usize) -> usize {
 /// Is there a U+2028 / U+2029 line separator at `i`?
 #[inline]
 pub(crate) fn is_unicode_line_sep(src: &[u8], i: usize) -> bool {
-    src[i] == 0xE2
-        && src.get(i + 1) == Some(&0x80)
-        && matches!(src.get(i + 2), Some(&0xA8) | Some(&0xA9))
+    src[i] == 0xE2 && src.get(i + 1) == Some(&0x80) && matches!(src.get(i + 2), Some(&0xA8) | Some(&0xA9))
 }
 
 fn hex_val(b: u8) -> Option<u32> {

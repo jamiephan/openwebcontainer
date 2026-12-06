@@ -164,7 +164,8 @@ impl Shell {
     pub fn env(&self) -> Env {
         let vars = self.vars.borrow();
         let exported = self.exported.borrow();
-        let mut env: Env = vars.iter().filter(|(k, _)| exported.contains(*k)).map(|(k, v)| (k.clone(), v.clone())).collect();
+        let mut env: Env =
+            vars.iter().filter(|(k, _)| exported.contains(*k)).map(|(k, v)| (k.clone(), v.clone())).collect();
         env.insert("PWD".into(), self.cwd.borrow().clone());
         env
     }
@@ -371,7 +372,7 @@ fn exec_command(sh: Rc<Shell>, cmd: Command, io: Io, job: Rc<JobCtx>, in_pipelin
                         break;
                     }
                     iterations += 1;
-                    if iterations % 256 == 0 {
+                    if iterations.is_multiple_of(256) {
                         sh.k.host().sleep(0.0).await; // yield to the event loop
                     }
                 }
@@ -540,7 +541,13 @@ async fn exec_simple(sh: Rc<Shell>, s: Simple, io: Io, job: Rc<JobCtx>, in_pipel
 }
 
 /// Builtins that must run inside the shell process. Returns None if `argv[0]` isn't one.
-async fn run_shell_builtin(sh: &Rc<Shell>, argv: &[String], assigns: &[(String, String)], io: &Io, job: &Rc<JobCtx>) -> Option<i32> {
+async fn run_shell_builtin(
+    sh: &Rc<Shell>,
+    argv: &[String],
+    assigns: &[(String, String)],
+    io: &Io,
+    job: &Rc<JobCtx>,
+) -> Option<i32> {
     let k = &sh.k;
     let name = argv[0].as_str();
     let args = &argv[1..];
@@ -577,7 +584,10 @@ async fn run_shell_builtin(sh: &Rc<Shell>, argv: &[String], assigns: &[(String, 
                     1
                 }
                 Err(_) => {
-                    io.err(k, &format!("cd: no such file or directory: {}\n", args.first().cloned().unwrap_or_default()));
+                    io.err(
+                        k,
+                        &format!("cd: no such file or directory: {}\n", args.first().cloned().unwrap_or_default()),
+                    );
                     1
                 }
             }
@@ -728,7 +738,11 @@ async fn run_shell_builtin(sh: &Rc<Shell>, argv: &[String], assigns: &[(String, 
             if args.is_empty() {
                 return Some(0);
             }
-            let s = Simple { assigns: vec![], words: args.iter().map(|a| vec![Part::Quoted(a.clone())]).collect(), redirs: vec![] };
+            let s = Simple {
+                assigns: vec![],
+                words: args.iter().map(|a| vec![Part::Quoted(a.clone())]).collect(),
+                redirs: vec![],
+            };
             let status = Box::pin(exec_simple(sh.clone(), s, io.clone(), job.clone(), false)).await;
             sh.exit.set(Some(status));
             status
@@ -775,7 +789,7 @@ async fn run_shell_builtin(sh: &Rc<Shell>, argv: &[String], assigns: &[(String, 
             let mut fields: Vec<&str> = text.split_whitespace().collect();
             for (idx, n) in names.iter().enumerate() {
                 let v = if idx + 1 == names.len() {
-                    let rest = fields.split_off(0.min(fields.len()));
+                    let rest = fields.split_off(0);
                     rest.join(" ")
                 } else if !fields.is_empty() {
                     fields.remove(0).to_string()
@@ -848,7 +862,11 @@ async fn run_shell_builtin(sh: &Rc<Shell>, argv: &[String], assigns: &[(String, 
             if args.is_empty() {
                 return Some(0);
             }
-            let s = Simple { assigns: vec![], words: args.iter().map(|a| vec![Part::Quoted(a.clone())]).collect(), redirs: vec![] };
+            let s = Simple {
+                assigns: vec![],
+                words: args.iter().map(|a| vec![Part::Quoted(a.clone())]).collect(),
+                redirs: vec![],
+            };
             let saved = std::mem::take(&mut *sh.funcs.borrow_mut());
             let st = Box::pin(exec_simple(sh.clone(), s, io.clone(), job.clone(), false)).await;
             *sh.funcs.borrow_mut() = saved;
@@ -917,9 +935,35 @@ async fn run_shell_builtin(sh: &Rc<Shell>, argv: &[String], assigns: &[(String, 
 pub fn is_shell_builtin(name: &str) -> bool {
     matches!(
         name,
-        "cd" | "pwd" | "echo" | "printf" | "export" | "unset" | "set" | "shift" | "exit" | "return" | "break" | "continue"
-            | "true" | "false" | ":" | "source" | "." | "eval" | "exec" | "read" | "alias" | "unalias" | "history"
-            | "type" | "command" | "test" | "[" | "jobs" | "wait" | "help"
+        "cd" | "pwd"
+            | "echo"
+            | "printf"
+            | "export"
+            | "unset"
+            | "set"
+            | "shift"
+            | "exit"
+            | "return"
+            | "break"
+            | "continue"
+            | "true"
+            | "false"
+            | ":"
+            | "source"
+            | "."
+            | "eval"
+            | "exec"
+            | "read"
+            | "alias"
+            | "unalias"
+            | "history"
+            | "type"
+            | "command"
+            | "test"
+            | "["
+            | "jobs"
+            | "wait"
+            | "help"
     )
 }
 
@@ -1127,7 +1171,11 @@ fn expand_parts<'a>(sh: &'a Rc<Shell>, w: &'a Word, io: &'a Io) -> LocalBoxFutur
                         }
                         "?" => {
                             if missing {
-                                return Err(format!("{}: {}", name, if argv.is_empty() { "parameter not set".into() } else { argv }));
+                                return Err(format!(
+                                    "{}: {}",
+                                    name,
+                                    if argv.is_empty() { "parameter not set".into() } else { argv }
+                                ));
                             }
                             cur.unwrap_or_default()
                         }
@@ -1150,9 +1198,9 @@ fn expand_parts<'a>(sh: &'a Rc<Shell>, w: &'a Word, io: &'a Io) -> LocalBoxFutur
                 }
                 Part::Arith { expr, quoted } => {
                     // expand variables in the expression first
-                    let mut e = expr.clone();
+                    let e = expr.clone();
                     let vars = sh.vars.borrow().clone();
-                    let v = arith(&mut e, &|n| vars.get(n).and_then(|v| v.trim().parse::<i64>().ok()).unwrap_or(0));
+                    let v = arith(&e, &|n| vars.get(n).and_then(|v| v.trim().parse::<i64>().ok()).unwrap_or(0));
                     out.push(Seg { text: v.to_string(), quoted: *quoted, split: false });
                 }
             }
@@ -1274,7 +1322,8 @@ pub async fn expand_words(sh: &Rc<Shell>, words: &[Word], io: &Io) -> Result<Vec
             let has_glob = f.iter().any(|s| !s.quoted && s.text.contains(['*', '?', '[']));
             let literal: String = f.iter().map(|s| s.text.as_str()).collect();
             if has_glob {
-                let pattern: String = f.iter().map(|s| if s.quoted { glob_escape(&s.text) } else { s.text.clone() }).collect();
+                let pattern: String =
+                    f.iter().map(|s| if s.quoted { glob_escape(&s.text) } else { s.text.clone() }).collect();
                 let matches = glob(sh, &pattern);
                 if matches.is_empty() {
                     result.push(literal);
@@ -1368,7 +1417,8 @@ pub fn pat_match(pat: &str, text: &str) -> bool {
 
 fn strip_prefix_glob(v: &str, pat: &str, longest: bool) -> String {
     let idxs: Vec<usize> = v.char_indices().map(|(i, _)| i).chain(std::iter::once(v.len())).collect();
-    let iter: Box<dyn Iterator<Item = &usize>> = if longest { Box::new(idxs.iter().rev()) } else { Box::new(idxs.iter()) };
+    let iter: Box<dyn Iterator<Item = &usize>> =
+        if longest { Box::new(idxs.iter().rev()) } else { Box::new(idxs.iter()) };
     for &i in iter {
         if pat_match(pat, &v[..i]) {
             return v[i..].to_string();
@@ -1379,7 +1429,8 @@ fn strip_prefix_glob(v: &str, pat: &str, longest: bool) -> String {
 
 fn strip_suffix_glob(v: &str, pat: &str, longest: bool) -> String {
     let idxs: Vec<usize> = v.char_indices().map(|(i, _)| i).chain(std::iter::once(v.len())).collect();
-    let iter: Box<dyn Iterator<Item = &usize>> = if longest { Box::new(idxs.iter()) } else { Box::new(idxs.iter().rev()) };
+    let iter: Box<dyn Iterator<Item = &usize>> =
+        if longest { Box::new(idxs.iter()) } else { Box::new(idxs.iter().rev()) };
     for &i in iter {
         if pat_match(pat, &v[i..]) {
             return v[..i].to_string();
@@ -1389,7 +1440,7 @@ fn strip_suffix_glob(v: &str, pat: &str, longest: bool) -> String {
 }
 
 /// Tiny integer arithmetic evaluator for `$(( ))`.
-fn arith(expr: &mut String, var: &dyn Fn(&str) -> i64) -> i64 {
+fn arith(expr: &str, var: &dyn Fn(&str) -> i64) -> i64 {
     let toks: Vec<char> = expr.chars().collect();
     struct P<'a> {
         t: &'a [char],
@@ -1599,7 +1650,8 @@ pub fn printf(fmt: &str, args: &[String]) -> String {
             ai += 1;
             let left = spec.starts_with('-');
             let zero = spec.starts_with('0');
-            let width: usize = spec.trim_start_matches(['-', '0', '+', ' ']).split('.').next().unwrap_or("").parse().unwrap_or(0);
+            let width: usize =
+                spec.trim_start_matches(['-', '0', '+', ' ']).split('.').next().unwrap_or("").parse().unwrap_or(0);
             let prec: Option<usize> = spec.split('.').nth(1).and_then(|p| p.parse().ok());
             let body = match conv {
                 'd' | 'i' => arg.trim().parse::<i64>().unwrap_or(0).to_string(),
@@ -1700,7 +1752,8 @@ pub fn sh_main(ctx: Ctx) -> LocalBoxFuture<'static, i32> {
                     return 127;
                 }
             };
-            let src = if src.starts_with("#!") { src.splitn(2, '\n').nth(1).unwrap_or("").to_string() } else { src };
+            let src =
+                if src.starts_with("#!") { src.split_once('\n').map(|x| x.1).unwrap_or("").to_string() } else { src };
             let st = run_script(sh.clone(), &src, io).await;
             return sh.exit.get().unwrap_or(st);
         }
@@ -1717,7 +1770,9 @@ async fn interactive_loop(sh: Rc<Shell>, ctx: Ctx, io: Io) -> i32 {
     let tty = sh.tty.clone().expect("interactive shell needs a tty");
     // rc file
     let rc = path::join(&sh.home(), ".jshrc");
-    if let Ok(src) = ctx.k.vfs().read_to_string(&rc) {
+    // Bind first: an `if let` scrutinee would keep the VFS borrowed while the rc file runs.
+    let rc_src = ctx.k.vfs().read_to_string(&rc);
+    if let Ok(src) = rc_src {
         run_script(sh.clone(), &src, io.clone()).await;
     }
     let mut buffer = String::new();
@@ -1731,7 +1786,8 @@ async fn interactive_loop(sh: Rc<Shell>, ctx: Ctx, io: Io) -> i32 {
             let sh = sh.clone();
             move |line: &str, cursor: usize| complete(&sh, line, cursor)
         };
-        let line = editor::read_line(&ctx.k, &tty, &prompt, &sh.history.borrow().clone(), &completer).await;
+        let history = sh.history.borrow().clone();
+        let line = editor::read_line(&ctx.k, &tty, &prompt, &history, &completer).await;
         tty.set_raw(false);
         let Some(line) = line else {
             if !buffer.is_empty() {
@@ -1785,9 +1841,7 @@ pub fn complete(sh: &Rc<Shell>, line: &str, cursor: usize) -> Vec<String> {
     let mut out = Vec::new();
     if is_cmd && !word.contains('/') {
         let mut names: Vec<String> = Vec::new();
-        for b in [
-            "cd", "pwd", "echo", "export", "exit", "source", "history", "help", "type", "alias", "test",
-        ] {
+        for b in ["cd", "pwd", "echo", "export", "exit", "source", "history", "help", "type", "alias", "test"] {
             names.push(b.into());
         }
         let path_var = sh.get_var("PATH").unwrap_or_default();
@@ -1807,8 +1861,8 @@ pub fn complete(sh: &Rc<Shell>, line: &str, cursor: usize) -> Vec<String> {
         Some(i) => (&word[..=i], &word[i + 1..]),
         None => ("", word),
     };
-    let base = if dir_part.starts_with("~/") {
-        path::join(&sh.home(), &dir_part[2..])
+    let base = if let Some(rest) = dir_part.strip_prefix("~/") {
+        path::join(&sh.home(), rest)
     } else {
         path::resolve(&sh.cwd.borrow(), if dir_part.is_empty() { "." } else { dir_part })
     };
@@ -1828,10 +1882,10 @@ mod tests {
     use super::*;
     #[test]
     fn arithmetic_and_printf() {
-        let mut e = "1 + 2 * (3 - 1) == 5".to_string();
-        assert_eq!(arith(&mut e, &|_| 0), 1);
-        let mut e = "x * 3".to_string();
-        assert_eq!(arith(&mut e, &|_| 7), 21);
+        let e = "1 + 2 * (3 - 1) == 5".to_string();
+        assert_eq!(arith(&e, &|_| 0), 1);
+        let e = "x * 3".to_string();
+        assert_eq!(arith(&e, &|_| 7), 21);
         assert_eq!(printf("%s-%5d|%-3s|\\n", &["a".into(), "42".into(), "b".into()]), "a-   42|b  |\n");
         assert_eq!(unescape("a\\tb\\x41"), "a\tbA");
         assert_eq!(strip_suffix_glob("file.tar.gz", ".*", false), "file.tar");

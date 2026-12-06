@@ -8,11 +8,75 @@ use std::collections::BTreeMap;
 
 /// Commands installed as marker files in `/bin`.
 pub const COREUTILS: &[&str] = &[
-    "jsh", "sh", "bash", "ls", "cat", "cp", "mv", "rm", "mkdir", "rmdir", "touch", "ln", "head", "tail", "wc", "grep",
-    "egrep", "sort", "uniq", "find", "tree", "which", "env", "printenv", "clear", "sleep", "date", "uname", "whoami",
-    "hostname", "basename", "dirname", "realpath", "readlink", "seq", "tee", "xargs", "kill", "ps", "du", "stat",
-    "curl", "wget", "open", "xdg-open", "chmod", "true", "false", "yes", "echo", "pwd", "test", "[", "printf", "nproc",
-    "id", "tr", "cut", "rev", "md5sum", "sha1sum", "sha256sum", "base64", "diff", "less", "more", "jq", "git", "exit",
+    "jsh",
+    "sh",
+    "bash",
+    "ls",
+    "cat",
+    "cp",
+    "mv",
+    "rm",
+    "mkdir",
+    "rmdir",
+    "touch",
+    "ln",
+    "head",
+    "tail",
+    "wc",
+    "grep",
+    "egrep",
+    "sort",
+    "uniq",
+    "find",
+    "tree",
+    "which",
+    "env",
+    "printenv",
+    "clear",
+    "sleep",
+    "date",
+    "uname",
+    "whoami",
+    "hostname",
+    "basename",
+    "dirname",
+    "realpath",
+    "readlink",
+    "seq",
+    "tee",
+    "xargs",
+    "kill",
+    "ps",
+    "du",
+    "stat",
+    "curl",
+    "wget",
+    "open",
+    "xdg-open",
+    "chmod",
+    "true",
+    "false",
+    "yes",
+    "echo",
+    "pwd",
+    "test",
+    "[",
+    "printf",
+    "nproc",
+    "id",
+    "tr",
+    "cut",
+    "rev",
+    "md5sum",
+    "sha1sum",
+    "sha256sum",
+    "base64",
+    "diff",
+    "less",
+    "more",
+    "jq",
+    "git",
+    "exit",
 ];
 
 macro_rules! native {
@@ -275,7 +339,11 @@ async fn ls(ctx: Ctx) -> i32 {
             if st.file_type == FileType::Dir {
                 out.push_str(&format!("total {}\n", total));
             }
-            let width = entries.iter().map(|e| if human_sz { human(e.2.size).len() } else { e.2.size.to_string().len() }).max().unwrap_or(1);
+            let width = entries
+                .iter()
+                .map(|e| if human_sz { human(e.2.size).len() } else { e.2.size.to_string().len() })
+                .max()
+                .unwrap_or(1);
             for (name, ft, s) in &entries {
                 let size = if human_sz { human(s.size) } else { s.size.to_string() };
                 let mut line = format!(
@@ -360,7 +428,11 @@ async fn cat(ctx: Ctx) -> i32 {
             match ctx.k.vfs().read_file(&p) {
                 Ok(d) => all.extend_from_slice(d),
                 Err(e) => {
-                    ctx.err(&format!("cat: {}: {}\n", op, if e == crate::errno::Errno::EISDIR { "Is a directory" } else { "No such file or directory" }));
+                    ctx.err(&format!(
+                        "cat: {}: {}\n",
+                        op,
+                        if e == crate::errno::Errno::EISDIR { "Is a directory" } else { "No such file or directory" }
+                    ));
                     status = 1;
                 }
             }
@@ -727,7 +799,8 @@ async fn grep(ctx: Ctx) -> i32 {
         ctx.err("usage: grep [-ivnclrFqwo] pattern [file...]\n");
         return 2;
     };
-    let mut src = if fixed { regex_lite::escape(&pat) } else { pat.replace("\\|", "|").replace("\\(", "(").replace("\\)", ")") };
+    let mut src =
+        if fixed { regex_lite::escape(&pat) } else { pat.replace("\\|", "|").replace("\\(", "(").replace("\\)", ")") };
     if word {
         src = format!(r"\b(?:{})\b", src);
     }
@@ -769,7 +842,11 @@ async fn grep(ctx: Ctx) -> i32 {
                     if d.contains(&0) {
                         continue;
                     }
-                    let shown = if f == "." { path::relative(&ctx.cwd, &fp) } else { format!("{}/{}", f.trim_end_matches('/'), path::relative(&p, &fp)) };
+                    let shown = if f == "." {
+                        path::relative(&ctx.cwd, &fp)
+                    } else {
+                        format!("{}/{}", f.trim_end_matches('/'), path::relative(&p, &fp))
+                    };
                     inputs.push((Some(shown), String::from_utf8_lossy(d).into_owned()));
                 }
             }
@@ -847,8 +924,8 @@ async fn sort(ctx: Ctx) -> i32 {
     let mut lines: Vec<&str> = text.lines().collect();
     if has(&flags, "n") {
         lines.sort_by(|a, b| {
-            let pa = a.trim().split_whitespace().next().and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0);
-            let pb = b.trim().split_whitespace().next().and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0);
+            let pa = a.split_whitespace().next().and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0);
+            let pb = b.split_whitespace().next().and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0);
             pa.partial_cmp(&pb).unwrap_or(std::cmp::Ordering::Equal)
         });
     } else if has(&flags, "f") {
@@ -999,7 +1076,18 @@ async fn tree(ctx: Ctx) -> i32 {
     let tty = ctx.stdout_is_tty();
     let mut out = format!("{}\n", color_name(&root, FileType::Dir, 0, tty));
     let (mut dirs, mut files) = (0, 0);
-    fn walk(ctx: &Ctx, dir: &str, prefix: &str, out: &mut String, all: bool, tty: bool, dirs: &mut usize, files: &mut usize, depth: usize) {
+    #[allow(clippy::too_many_arguments)]
+    fn walk(
+        ctx: &Ctx,
+        dir: &str,
+        prefix: &str,
+        out: &mut String,
+        all: bool,
+        tty: bool,
+        dirs: &mut usize,
+        files: &mut usize,
+        depth: usize,
+    ) {
         let vfs = ctx.k.vfs();
         let mut entries: Vec<(String, FileType)> = vfs.readdir(dir).unwrap_or_default();
         entries.retain(|(n, _)| all || !n.starts_with('.'));
@@ -1007,7 +1095,12 @@ async fn tree(ctx: Ctx) -> i32 {
         drop(vfs);
         for (i, (name, ft)) in entries.into_iter().enumerate() {
             let last = i + 1 == len;
-            out.push_str(&format!("{}{}{}\n", prefix, if last { "└── " } else { "├── " }, color_name(&name, ft, 0, tty)));
+            out.push_str(&format!(
+                "{}{}{}\n",
+                prefix,
+                if last { "└── " } else { "├── " },
+                color_name(&name, ft, 0, tty)
+            ));
             if ft == FileType::Dir {
                 *dirs += 1;
                 if name != "node_modules" && depth < 12 {
@@ -1325,7 +1418,13 @@ async fn kill(ctx: Ctx) -> i32 {
                 "2" | "INT" | "SIGINT" => "SIGINT".into(),
                 "15" | "TERM" | "SIGTERM" => "SIGTERM".into(),
                 "1" | "HUP" | "SIGHUP" => "SIGHUP".into(),
-                other => if other.starts_with("SIG") { other.into() } else { format!("SIG{}", other) },
+                other => {
+                    if other.starts_with("SIG") {
+                        other.into()
+                    } else {
+                        format!("SIG{}", other)
+                    }
+                }
             };
             continue;
         }
@@ -1348,8 +1447,17 @@ async fn kill(ctx: Ctx) -> i32 {
 async fn ps(ctx: Ctx) -> i32 {
     let mut out = String::from("  PID  PPID TYPE    CMD\n");
     for p in ctx.k.list_processes() {
-        let argv: Vec<String> = p["argv"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
-        out.push_str(&format!("{:>5} {:>5} {:<7} {}\n", p["pid"].as_u64().unwrap_or(0), p["ppid"].as_u64().unwrap_or(0), p["kind"].as_str().unwrap_or(""), argv.join(" ")));
+        let argv: Vec<String> = p["argv"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+            .unwrap_or_default();
+        out.push_str(&format!(
+            "{:>5} {:>5} {:<7} {}\n",
+            p["pid"].as_u64().unwrap_or(0),
+            p["ppid"].as_u64().unwrap_or(0),
+            p["kind"].as_str().unwrap_or(""),
+            argv.join(" ")
+        ));
     }
     ctx.out(&out);
     0
@@ -1428,6 +1536,9 @@ async fn chmod(ctx: Ctx) -> i32 {
     0
 }
 
+/// Status, headers and body of an HTTP response.
+type HttpResponse = (u16, Vec<(String, String)>, Vec<u8>);
+
 async fn curl(ctx: Ctx) -> i32 {
     let is_wget = ctx.name() == "wget";
     let mut url = None;
@@ -1470,14 +1581,14 @@ async fn curl(ctx: Ctx) -> i32 {
     };
     let url = if url.contains("://") { url } else { format!("http://{}", url) };
     // localhost → virtual network
-    let parsed = url.splitn(2, "://").nth(1).unwrap_or("").to_string();
+    let parsed = url.split_once("://").map(|x| x.1).unwrap_or("").to_string();
     let host_port = parsed.split('/').next().unwrap_or("").to_string();
-    let path_q = format!("/{}", parsed.splitn(2, '/').nth(1).unwrap_or(""));
+    let path_q = format!("/{}", parsed.split_once('/').map(|x| x.1).unwrap_or(""));
     let (host, port) = match host_port.rsplit_once(':') {
         Some((h, p)) => (h.to_string(), p.parse::<u16>().unwrap_or(80)),
         None => (host_port.clone(), if url.starts_with("https") { 443 } else { 80 }),
     };
-    let result: Result<(u16, Vec<(String, String)>, Vec<u8>), String> =
+    let result: Result<HttpResponse, String> =
         if matches!(host.as_str(), "localhost" | "127.0.0.1" | "0.0.0.0" | "[::1]") {
             crate::npm::virtual_http(&ctx.k, port, &method, &path_q, headers, body.unwrap_or_default()).await
         } else {
@@ -1489,7 +1600,13 @@ async fn curl(ctx: Ctx) -> i32 {
         };
     match result {
         Ok((status, hs, data)) => {
-            let target = out_file.or_else(|| if remote_name || is_wget { Some(path::basename(&url).split('?').next().unwrap_or("index.html").to_string()) } else { None });
+            let target = out_file.or_else(|| {
+                if remote_name || is_wget {
+                    Some(path::basename(&url).split('?').next().unwrap_or("index.html").to_string())
+                } else {
+                    None
+                }
+            });
             if include {
                 let mut head = format!("HTTP/1.1 {}\r\n", status);
                 for (k, v) in &hs {
@@ -1654,7 +1771,11 @@ pub fn hex(b: &[u8]) -> String {
 async fn base64_cmd(ctx: Ctx) -> i32 {
     use base64::Engine;
     let (flags, ops) = parse_flags(&ctx.argv[1..]);
-    let data = if ops.is_empty() { ctx.read_all().await } else { ctx.k.vfs().read_file(&ctx.abs(&ops[0])).map(|d| d.to_vec()).unwrap_or_default() };
+    let data = if ops.is_empty() {
+        ctx.read_all().await
+    } else {
+        ctx.k.vfs().read_file(&ctx.abs(&ops[0])).map(|d| d.to_vec()).unwrap_or_default()
+    };
     let e = base64::engine::general_purpose::STANDARD;
     if has(&flags, "d") || has(&flags, "decode") {
         let s: String = String::from_utf8_lossy(&data).chars().filter(|c| !c.is_whitespace()).collect();

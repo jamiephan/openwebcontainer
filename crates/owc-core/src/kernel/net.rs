@@ -138,8 +138,12 @@ impl RespParser {
                             if (100..200).contains(&status) && status != 101 {
                                 continue; // 100 Continue etc.
                             }
-                            let get = |name: &str| hs.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.clone());
-                            let chunked = get("transfer-encoding").map(|v| v.to_ascii_lowercase().contains("chunked")).unwrap_or(false);
+                            let get = |name: &str| {
+                                hs.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.clone())
+                            };
+                            let chunked = get("transfer-encoding")
+                                .map(|v| v.to_ascii_lowercase().contains("chunked"))
+                                .unwrap_or(false);
                             let len = get("content-length").and_then(|v| v.trim().parse::<usize>().ok());
                             self.body = if self.head_request || status == 204 || status == 304 || status == 101 {
                                 Body::None
@@ -498,43 +502,6 @@ enum Delivery {
     Close,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parse_content_length() {
-        let mut p = RespParser::new(false);
-        let ev = p.feed(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nX-A: b\r\n\r\nhel").unwrap();
-        assert_eq!(ev[0], HttpEvent::Head(200, vec![("Content-Length".into(), "5".into()), ("X-A".into(), "b".into())]));
-        assert_eq!(ev[1], HttpEvent::Data(b"hel".to_vec()));
-        let ev = p.feed(b"lo").unwrap();
-        assert_eq!(ev, vec![HttpEvent::Data(b"lo".to_vec()), HttpEvent::End]);
-    }
-
-    #[test]
-    fn parse_chunked_split() {
-        let mut p = RespParser::new(false);
-        let raw = b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 201 Created\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6;ext=1\r\n world\r\n0\r\n\r\n";
-        let mut all = Vec::new();
-        for b in raw.iter() {
-            all.extend(p.feed(&[*b]).unwrap());
-        }
-        let body: Vec<u8> = all.iter().filter_map(|e| if let HttpEvent::Data(d) = e { Some(d.clone()) } else { None }).flatten().collect();
-        assert_eq!(body, b"hello world");
-        assert!(matches!(all[0], HttpEvent::Head(201, _)));
-        assert_eq!(all.last(), Some(&HttpEvent::End));
-    }
-
-    #[test]
-    fn parse_close_delimited() {
-        let mut p = RespParser::new(false);
-        let ev = p.feed(b"HTTP/1.0 200 OK\r\n\r\nabc").unwrap();
-        assert_eq!(ev.len(), 2);
-        assert_eq!(p.eof().unwrap(), vec![HttpEvent::End]);
-    }
-}
-
 struct NativeRecv<'a> {
     k: &'a Kernel,
     sock: u32,
@@ -564,7 +531,9 @@ impl Kernel {
         body: Vec<u8>,
     ) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
         let id = self.next_id();
-        let sock = self.net_connect(Owner::Native(id), port).map_err(|e| format!("Failed to connect to localhost port {}: {}", port, e.description()))?;
+        let sock = self
+            .net_connect(Owner::Native(id), port)
+            .map_err(|e| format!("Failed to connect to localhost port {}: {}", port, e.description()))?;
         self.0.net.borrow_mut().natives.insert(sock, NativeSock::default());
         self.net_send(sock, serialize_request(method, path, port, &headers, &body));
         let mut parser = RespParser::new(method.eq_ignore_ascii_case("HEAD"));
@@ -607,5 +576,49 @@ impl Kernel {
         self.0.net.borrow_mut().natives.remove(&sock);
         self.net_close(sock);
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_content_length() {
+        let mut p = RespParser::new(false);
+        let ev = p.feed(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nX-A: b\r\n\r\nhel").unwrap();
+        assert_eq!(
+            ev[0],
+            HttpEvent::Head(200, vec![("Content-Length".into(), "5".into()), ("X-A".into(), "b".into())])
+        );
+        assert_eq!(ev[1], HttpEvent::Data(b"hel".to_vec()));
+        let ev = p.feed(b"lo").unwrap();
+        assert_eq!(ev, vec![HttpEvent::Data(b"lo".to_vec()), HttpEvent::End]);
+    }
+
+    #[test]
+    fn parse_chunked_split() {
+        let mut p = RespParser::new(false);
+        let raw = b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 201 Created\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6;ext=1\r\n world\r\n0\r\n\r\n";
+        let mut all = Vec::new();
+        for b in raw.iter() {
+            all.extend(p.feed(&[*b]).unwrap());
+        }
+        let body: Vec<u8> = all
+            .iter()
+            .filter_map(|e| if let HttpEvent::Data(d) = e { Some(d.clone()) } else { None })
+            .flatten()
+            .collect();
+        assert_eq!(body, b"hello world");
+        assert!(matches!(all[0], HttpEvent::Head(201, _)));
+        assert_eq!(all.last(), Some(&HttpEvent::End));
+    }
+
+    #[test]
+    fn parse_close_delimited() {
+        let mut p = RespParser::new(false);
+        let ev = p.feed(b"HTTP/1.0 200 OK\r\n\r\nabc").unwrap();
+        assert_eq!(ev.len(), 2);
+        assert_eq!(p.eof().unwrap(), vec![HttpEvent::End]);
     }
 }

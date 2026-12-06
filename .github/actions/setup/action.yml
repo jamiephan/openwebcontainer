@@ -1,0 +1,57 @@
+name: Setup toolchain
+description: Rust (from rust-toolchain.toml) with caching, optional wasm-pack/worker-build, Node.js and npm dependencies.
+
+inputs:
+  rust:
+    description: Install the Rust toolchain and restore the cargo cache.
+    default: "true"
+  wasm-tools:
+    description: Install wasm-pack and worker-build (needed to build the WASM kernel and the Worker).
+    default: "false"
+  node:
+    description: Install Node.js and run `npm ci`.
+    default: "true"
+  cache-key:
+    description: Extra key so jobs with different build profiles keep separate cargo caches.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Install Rust toolchain
+      if: inputs.rust == 'true'
+      shell: bash
+      # Reads channel, components and targets from rust-toolchain.toml.
+      run: |
+        rustup toolchain install
+        rustc --version && cargo --version
+
+    - name: Cache cargo
+      if: inputs.rust == 'true'
+      uses: Swatinem/rust-cache@v2
+      with:
+        key: ${{ inputs.cache-key }}
+        workspaces: |
+          . -> target
+          crates/owc-proxy -> target
+        # Only main writes caches; PRs reuse them (avoids cache thrash from many branches).
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+
+    - name: Install wasm-pack and worker-build
+      if: inputs.wasm-tools == 'true'
+      uses: taiki-e/install-action@v2
+      with:
+        # worker-build must match the `worker` crate's minor version (crates/owc-proxy/Cargo.toml).
+        tool: wasm-pack@0.13.1,worker-build@0.9.0
+
+    - name: Set up Node.js
+      if: inputs.node == 'true'
+      uses: actions/setup-node@v7
+      with:
+        node-version-file: .nvmrc
+        cache: npm
+
+    - name: Install npm dependencies
+      if: inputs.node == 'true'
+      shell: bash
+      run: npm ci --no-audit --no-fund

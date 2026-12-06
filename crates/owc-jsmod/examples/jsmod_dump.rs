@@ -53,11 +53,8 @@ fn main() {
                 let src = String::from_utf8_lossy(&bytes);
                 let esm = match analyze_esm(&src) {
                     Ok(a) => {
-                        let imps: Vec<String> = a
-                            .imports
-                            .iter()
-                            .map(|r| format!("[{},{}]", q(kind(r.kind)), q(&r.specifier)))
-                            .collect();
+                        let imps: Vec<String> =
+                            a.imports.iter().map(|r| format!("[{},{}]", q(kind(r.kind)), q(&r.specifier))).collect();
                         format!(
                             "{{\"ok\":true,\"imports\":[{}],\"hms\":{},\"meta\":{},\"dyn\":{},\"tla\":{}}}",
                             imps.join(","),
@@ -108,11 +105,7 @@ fn main() {
             };
             match res {
                 Ok(o) => {
-                    assert_eq!(
-                        o.matches('\n').count(),
-                        src.matches('\n').count(),
-                        "newline count changed"
-                    );
+                    assert_eq!(o.matches('\n').count(), src.matches('\n').count(), "newline count changed");
                     std::fs::write(&args[3], o).expect("write");
                 }
                 Err(e) => {

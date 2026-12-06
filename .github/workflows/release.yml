@@ -1,0 +1,190 @@
+name: Release
+
+# Versioning is driven by Conventional Commits via release-please:
+#   1. Every push to main updates (or opens) a "chore: release X.Y.Z" PR containing the version
+#      bump across Cargo/npm manifests and lockfiles, plus CHANGELOG.md.
+#   2. Merging that PR tags vX.Y.Z and publishes a GitHub Release; this workflow then builds the
+#      release, attaches the artifacts, deploys the Worker to Cloudflare and publishes to npm.
+# Deploy and npm publish are skipped (with a notice) until their secrets are configured.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Re-deploy the current main to Cloudflare without cutting a release
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  release-please:
+    name: Release PR / tag
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: googleapis/release-please-action@v5
+        id: release
+        with:
+          # A PAT or GitHub App token lets CI run on the release PR (PRs opened with the default
+          # GITHUB_TOKEN do not trigger workflows). Falls back to GITHUB_TOKEN.
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  build:
+    name: Build release
+    needs: release-please
+    if: >-
+      always() &&
+      (needs.release-please.outputs.release_created == 'true' ||
+       (github.event_name == 'workflow_dispatch' && inputs.deploy))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.release-please.outputs.tag_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG || github.sha }}
+      - uses: ./.github/actions/setup
+        with:
+          wasm-tools: "true"
+          cache-key: build
+      - name: Build
+        run: npm run build
+      - name: Tests
+        run: |
+          cargo test --workspace --locked
+          node --test packages/openwebcontainer/test/node-polyfills/
+
+      - name: Package artifacts
+        run: |
+          mkdir -p release
+          VERSION=$(node -p "require('./packages/openwebcontainer/package.json').version")
+          (cd packages/openwebcontainer && npm pack --pack-destination ../../release)
+          tar -C dist -czf "release/openwebcontainer-web-v${VERSION}.tar.gz" web
+          (cd release && sha256sum * > SHA256SUMS.txt)
+          ls -la release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: |
+            dist/web
+            packages/openwebcontainer/dist
+            release
+          if-no-files-found: error
+
+      - name: Attach artifacts to the GitHub Release
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" release/* --clobber
+
+  deploy-cloudflare:
+    name: Deploy to Cloudflare Workers
+    needs: [release-please, build]
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.url }}
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      TAG: ${{ needs.release-please.outputs.tag_name }}
+    steps:
+      - name: Check Cloudflare credentials
+        id: creds
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice title=Cloudflare deploy skipped::Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets (repo or 'production' environment) to enable deploys."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v7
+        if: steps.creds.outputs.ok == 'true'
+        with:
+          ref: ${{ env.TAG || github.sha }}
+      - uses: ./.github/actions/setup
+        if: steps.creds.outputs.ok == 'true'
+        with:
+          wasm-tools: "true"
+          cache-key: worker
+      - uses: actions/download-artifact@v8
+        if: steps.creds.outputs.ok == 'true'
+        with:
+          name: release
+      - name: wrangler deploy
+        id: deploy
+        if: steps.creds.outputs.ok == 'true'
+        working-directory: crates/owc-proxy
+        run: |
+          MSG="${TAG:-manual deploy of ${GITHUB_SHA::7}}"
+          npx wrangler deploy --message "$MSG" | tee /tmp/deploy.log
+          URL=$(grep -oE 'https://[a-zA-Z0-9.-]+\.workers\.dev' /tmp/deploy.log | head -1 || true)
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+      - name: Post-deploy smoke test
+        if: steps.deploy.outputs.url != ''
+        # Informational: third-party targets (example.com) or a strict ALLOWED_HOSTS may make some checks fail.
+        continue-on-error: true
+        run: |
+          curl -fsS "${{ steps.deploy.outputs.url }}/__owc/health"
+          node crates/owc-proxy/test/smoke.mjs "${{ steps.deploy.outputs.url }}" --block-private
+
+  publish-npm:
+    name: Publish to npm
+    needs: [release-please, build]
+    if: needs.release-please.outputs.release_created == 'true' && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # npm provenance
+    env:
+      NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - name: Check npm credentials
+        id: creds
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::notice title=npm publish skipped::Add an NPM_TOKEN secret to publish the openwebcontainer package."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v7
+        if: steps.creds.outputs.ok == 'true'
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v8
+        if: steps.creds.outputs.ok == 'true'
+        with:
+          name: release
+      - name: npm publish
+        if: steps.creds.outputs.ok == 'true'
+        run: npm publish release/openwebcontainer-*.tgz --provenance --access public

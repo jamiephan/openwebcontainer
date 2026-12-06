@@ -1,0 +1,5 @@
+# Normalize line endings (Windows CI checkouts and contributors).
+* text=auto eol=lf
+*.wasm binary
+*.png binary
+*.svg text eol=lf

@@ -134,7 +134,10 @@ impl Host for JsHost {
     fn fetch(&self, req: FetchRequest) -> LocalBoxFuture<'static, Result<FetchResponse, String>> {
         let headers = serde_json::to_string(&req.headers).unwrap_or_default();
         let body = req.body.map(|b| bytes(&b)).unwrap_or(JsValue::UNDEFINED);
-        let p = self.call(&self.fetch, &[JsValue::from_str(&req.url), JsValue::from_str(&req.method), JsValue::from_str(&headers), body]);
+        let p = self.call(
+            &self.fetch,
+            &[JsValue::from_str(&req.url), JsValue::from_str(&req.method), JsValue::from_str(&headers), body],
+        );
         Box::pin(async move {
             let p: Promise = p.dyn_into().map_err(|_| "fetch did not return a promise".to_string())?;
             let r = JsFuture::from(p).await.map_err(|e| e.as_string().unwrap_or_else(|| format!("{:?}", e)))?;
@@ -215,9 +218,7 @@ impl OwcKernel {
         let opts: Value = serde_json::from_str(&opts_json).unwrap_or(Value::Null);
         let cwd = opts.get("cwd").and_then(|c| c.as_str()).map(String::from);
         let env = opts.get("env").and_then(|e| e.as_object()).map(|o| {
-            o.iter()
-                .map(|(k, v)| (k.clone(), v.as_str().map(String::from).unwrap_or_else(|| v.to_string())))
-                .collect()
+            o.iter().map(|(k, v)| (k.clone(), v.as_str().map(String::from).unwrap_or_else(|| v.to_string()))).collect()
         });
         let terminal = opts.get("terminal").filter(|t| !t.is_null()).map(|t| {
             (
@@ -403,7 +404,8 @@ impl OwcKernel {
 
     pub fn stats(&self) -> String {
         let vfs = self.k.vfs();
-        json!({ "bytes": vfs.total_bytes(), "inodes": vfs.inode_count(), "processes": self.k.list_processes().len() }).to_string()
+        json!({ "bytes": vfs.total_bytes(), "inodes": vfs.inode_count(), "processes": self.k.list_processes().len() })
+            .to_string()
     }
 }
 
@@ -442,7 +444,9 @@ pub struct Hasher {
 impl Hasher {
     #[wasm_bindgen(constructor)]
     pub fn new(alg: String) -> Result<Hasher, JsValue> {
-        new_hash(&alg).map(|h| Hasher { inner: Some(h) }).ok_or_else(|| str_err(&format!("Digest method not supported: {}", alg)))
+        new_hash(&alg)
+            .map(|h| Hasher { inner: Some(h) })
+            .ok_or_else(|| str_err(&format!("Digest method not supported: {}", alg)))
     }
     pub fn update(&mut self, data: &[u8]) {
         use sha2::Digest;
@@ -631,7 +635,11 @@ impl ZStream {
                 buf.extend_from_slice(data);
                 if buf.len() >= 2 {
                     let pending = std::mem::take(buf);
-                    let mut z = if pending[0] == 0x1f && pending[1] == 0x8b { Z::GzDec(GzDecoder::new(Vec::new())) } else { Z::ZlibDec(ZlibDecoder::new(Vec::new())) };
+                    let mut z = if pending[0] == 0x1f && pending[1] == 0x8b {
+                        Z::GzDec(GzDecoder::new(Vec::new()))
+                    } else {
+                        Z::ZlibDec(ZlibDecoder::new(Vec::new()))
+                    };
                     let out = match &mut z {
                         Z::GzDec(e) => {
                             e.write_all(&pending).map_err(zerr)?;

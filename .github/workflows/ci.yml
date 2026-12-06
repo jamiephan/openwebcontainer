@@ -1,0 +1,240 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # Superseded PR runs are cancelled; runs on main always finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: 1
+
+defaults:
+  run:
+    shell: bash # Git Bash on Windows
+
+jobs:
+  lint:
+    name: Lint (rustfmt, clippy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          node: "false"
+          cache-key: lint
+      - name: rustfmt
+        run: |
+          cargo fmt --all --check
+          cargo fmt --manifest-path crates/owc-proxy/Cargo.toml --check
+      - name: clippy (workspace)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: clippy (proxy worker)
+        run: cargo clippy --manifest-path crates/owc-proxy/Cargo.toml --all-targets --locked -- -D warnings
+      - name: clippy (wasm32)
+        run: cargo clippy -p owc-wasm --target wasm32-unknown-unknown --locked -- -D warnings
+
+  rust-test:
+    name: Rust tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          node: "false"
+          cache-key: test
+      - name: Test workspace (kernel, shell, npm, VFS, resolver, lexer)
+        run: cargo test --workspace --locked
+      - name: Test proxy worker logic
+        run: cargo test --manifest-path crates/owc-proxy/Cargo.toml --locked
+
+  node:
+    # Linux only by design: OpenWebContainer emulates Node on Linux (process.platform === 'linux'),
+    # so the reference values (errno/O_* constants, os, inspect output) are Linux Node's. The
+    # runtime itself runs in the browser and is exercised on every OS by the e2e job.
+    name: Node builtins parity
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          rust: "false"
+      - name: node --test (polyfills vs. real Node)
+        run: node --test packages/openwebcontainer/test/node-polyfills/
+
+  build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          wasm-tools: "true"
+          cache-key: build
+      - name: Build
+        run: npm run build
+      - name: Bundle sizes
+        if: runner.os == 'Linux'
+        run: |
+          {
+            echo "### Build output"
+            echo '| File | Size |'
+            echo '|---|---|'
+            for f in dist/web/openwebcontainer.js dist/web/owc-runtime.js dist/web/owc-sw.js dist/web/owc_wasm_bg.wasm; do
+              echo "| \`$(basename "$f")\` | $(du -h "$f" | cut -f1) |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: build-${{ matrix.os }}
+          path: |
+            dist/web
+            packages/openwebcontainer/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  e2e:
+    name: E2E (${{ matrix.os }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/../ms-playwright
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          wasm-tools: "true"
+          cache-key: worker
+      # Test the artifacts that were built on this OS.
+      - uses: actions/download-artifact@v8
+        with:
+          name: build-${{ matrix.os }}
+
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+      - name: Install Chromium
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      - name: Install Chromium system deps
+        if: steps.pw-cache.outputs.cache-hit == 'true' && runner.os == 'Linux'
+        run: npx playwright install-deps chromium
+
+      - name: Build worker
+        working-directory: crates/owc-proxy
+        run: node ../../scripts/worker-build.mjs
+
+      - name: Browser end-to-end tests
+        run: node tests/e2e/run.mjs --stress --retries 1
+
+      - name: Proxy smoke tests
+        if: runner.os == 'Linux'
+        run: |
+          cd crates/owc-proxy
+          npx wrangler dev --ip 127.0.0.1 --port 8799 --var BLOCK_PRIVATE:false --show-interactive-dev-session=false > /tmp/wrangler.log 2>&1 &
+          for i in $(seq 1 120); do curl -sf http://127.0.0.1:8799/__owc/health >/dev/null && break; sleep 1; done
+          node test/smoke.mjs http://127.0.0.1:8799 || { tail -50 /tmp/wrangler.log; exit 1; }
+
+      - name: Validate Worker bundle (wrangler deploy --dry-run)
+        if: runner.os == 'Linux'
+        working-directory: crates/owc-proxy
+        run: npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/worker-bundle"
+
+  # Single required status check for branch protection.
+  ci-ok:
+    name: CI passed
+    if: always()
+    needs: [lint, rust-test, node, build, e2e]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check results
+        run: |
+          echo '${{ toJSON(needs) }}' | jq -e 'to_entries | all(.value.result == "success")' > /dev/null \
+            || { echo "::error::One or more CI jobs failed or were cancelled"; exit 1; }
+
+  # Every green push to main updates the public demo (wrangler env "demo").
+  deploy-demo:
+    name: Deploy demo (Cloudflare)
+    needs: ci-ok
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: deploy-demo
+      cancel-in-progress: false
+    environment:
+      name: demo
+      url: https://openwebcontainer-demo.jamiephan.workers.dev
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      DEMO_URL: https://openwebcontainer-demo.jamiephan.workers.dev
+    steps:
+      - name: Check Cloudflare credentials
+        id: creds
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice title=Demo deploy skipped::Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets to deploy the demo."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v7
+        if: steps.creds.outputs.ok == 'true'
+      - uses: ./.github/actions/setup
+        if: steps.creds.outputs.ok == 'true'
+        with:
+          wasm-tools: "true"
+          cache-key: worker
+      # Deploy exactly what CI just tested.
+      - uses: actions/download-artifact@v8
+        if: steps.creds.outputs.ok == 'true'
+        with:
+          name: build-ubuntu-latest
+      - name: wrangler deploy --env demo
+        if: steps.creds.outputs.ok == 'true'
+        working-directory: crates/owc-proxy
+        run: npx wrangler deploy --env demo --message "main@${GITHUB_SHA::7}"
+      - name: Check the live site
+        if: steps.creds.outputs.ok == 'true'
+        run: |
+          for i in $(seq 1 12); do
+            if curl -fsS "$DEMO_URL/__owc/health"; then break; fi
+            [ "$i" = 12 ] && { echo "::error::$DEMO_URL/__owc/health is not responding"; exit 1; }
+            sleep 5
+          done
+          echo
+          curl -fsSI "$DEMO_URL/" | grep -i '^cross-origin-opener-policy: same-origin' \
+            || { echo "::error::demo page is missing COOP/COEP headers"; exit 1; }
+          echo "### Demo deployed: $DEMO_URL" >> "$GITHUB_STEP_SUMMARY"

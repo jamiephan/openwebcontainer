@@ -7,8 +7,8 @@ use futures_util::{pin_mut, StreamExt};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use wasm_bindgen::{JsCast, JsValue};
 use worker::{
-    event, Cache, Context, Env, Headers, Request, Response, ResponseBody, Result, SecureTransport,
-    Socket, Url, WebSocket, WebSocketPair, WebsocketEvent,
+    event, Cache, Context, Env, Headers, Request, Response, ResponseBody, Result, SecureTransport, Socket, Url,
+    WebSocket, WebSocketPair, WebsocketEvent,
 };
 
 use crate::logic::{self, HostPolicy, Reject};
@@ -57,10 +57,7 @@ fn json_response(status: u16, body: String) -> Result<Response> {
     headers.set("content-type", "application/json; charset=utf-8")?;
     headers.set("cache-control", "no-store")?;
     add_cors(&headers)?;
-    Ok(Response::builder()
-        .with_status(status)
-        .with_headers(headers)
-        .fixed(body.into_bytes()))
+    Ok(Response::builder().with_status(status).with_headers(headers).fixed(body.into_bytes()))
 }
 
 fn reject(r: Reject) -> Result<Response> {
@@ -72,10 +69,7 @@ fn preflight(req: &Request) -> Result<Response> {
     add_cors(&headers)?;
     headers.set("access-control-allow-methods", logic::ALLOW_METHODS)?;
     let requested = req.headers().get("access-control-request-headers")?;
-    headers.set(
-        "access-control-allow-headers",
-        &logic::preflight_allow_headers(requested.as_deref()),
-    )?;
+    headers.set("access-control-allow-headers", &logic::preflight_allow_headers(requested.as_deref()))?;
     headers.set("access-control-max-age", "86400")?;
     Ok(Response::builder().with_status(204).with_headers(headers).empty())
 }
@@ -91,10 +85,7 @@ fn null_body_status(status: u16) -> bool {
 
 /// The Workers runtime transparently decodes these encodings on fetch().
 fn runtime_decodes(encoding: Option<&str>) -> bool {
-    matches!(
-        encoding.map(|e| e.trim().to_ascii_lowercase()).as_deref(),
-        Some("gzip" | "x-gzip" | "br" | "deflate")
-    )
+    matches!(encoding.map(|e| e.trim().to_ascii_lowercase()).as_deref(), Some("gzip" | "x-gzip" | "br" | "deflate"))
 }
 
 /// Raw fetch with an arbitrary method and manual redirect handling.
@@ -119,9 +110,7 @@ async fn raw_fetch(
     }
     let req = web_sys::Request::new_with_str_and_init(url, &init).map_err(js_err)?;
     let global: web_sys::WorkerGlobalScope = js_sys::global().unchecked_into();
-    let resp = wasm_bindgen_futures::JsFuture::from(global.fetch_with_request(&req))
-        .await
-        .map_err(js_err)?;
+    let resp = wasm_bindgen_futures::JsFuture::from(global.fetch_with_request(&req)).await.map_err(js_err)?;
     let resp: web_sys::Response = resp.dyn_into().map_err(js_err)?;
     Ok(resp.into())
 }
@@ -177,14 +166,10 @@ async fn handle_proxy(mut req: Request, url: &Url, method: &str, cfg: &Config) -
     let follow = q.get("redirect").map(String::as_str) != Some("manual");
 
     let incoming: Vec<(String, String)> = req.headers().entries().collect();
-    let mut headers =
-        logic::filter_request_headers(incoming.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    let mut headers = logic::filter_request_headers(incoming.iter().map(|(k, v)| (k.as_str(), v.as_str())));
     let mut method = method.to_string();
-    let mut body: Option<Vec<u8>> = if method == "GET" || method == "HEAD" {
-        None
-    } else {
-        Some(req.bytes().await.unwrap_or_default())
-    };
+    let mut body: Option<Vec<u8>> =
+        if method == "GET" || method == "HEAD" { None } else { Some(req.bytes().await.unwrap_or_default()) };
 
     let mut set_cookies: Vec<String> = Vec::new();
     let mut hops = 0usize;
@@ -192,10 +177,7 @@ async fn handle_proxy(mut req: Request, url: &Url, method: &str, cfg: &Config) -
         let resp = match raw_fetch(current.as_str(), &method, &headers, body.as_deref()).await {
             Ok(r) => r,
             Err(e) => {
-                return json_response(
-                    502,
-                    logic::error_json(&format!("upstream fetch to {current} failed: {e}")),
-                )
+                return json_response(502, logic::error_json(&format!("upstream fetch to {current} failed: {e}")))
             }
         };
         set_cookies.extend(resp.headers().get_all("set-cookie").unwrap_or_default());
@@ -263,13 +245,7 @@ fn proxy_response(resp: Response, final_url: &Url, set_cookies: &[String]) -> Re
 // npm registry mirror
 // ---------------------------------------------------------------------------
 
-async fn handle_npm(
-    req: &Request,
-    url: &Url,
-    method: &str,
-    cfg: &Config,
-    ctx: &Context,
-) -> Result<Response> {
+async fn handle_npm(req: &Request, url: &Url, method: &str, cfg: &Config, ctx: &Context) -> Result<Response> {
     if method != "GET" && method != "HEAD" {
         return json_response(405, logic::error_json("npm mirror is read-only (GET/HEAD)"));
     }
@@ -306,9 +282,7 @@ async fn handle_npm(
     }
     let resp = match raw_fetch_follow(&upstream, method, &fwd).await {
         Ok(r) => r,
-        Err(e) => {
-            return json_response(502, logic::error_json(&format!("registry fetch failed: {e}")))
-        }
+        Err(e) => return json_response(502, logic::error_json(&format!("registry fetch failed: {e}"))),
     };
     let status = resp.status_code();
     let decoded = runtime_decodes(resp.headers().get("content-encoding")?.as_deref());
@@ -321,10 +295,7 @@ async fn handle_npm(
         }
     }
     if status == 200 {
-        out.set(
-            "cache-control",
-            if tarball { logic::TARBALL_CACHE_CONTROL } else { logic::METADATA_CACHE_CONTROL },
-        )?;
+        out.set("cache-control", if tarball { logic::TARBALL_CACHE_CONTROL } else { logic::METADATA_CACHE_CONTROL })?;
     }
     if !tarball {
         out.set("vary", "accept")?;

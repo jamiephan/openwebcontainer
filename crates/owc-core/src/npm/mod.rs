@@ -36,22 +36,42 @@ fn substitute(name: &str, spec: &str) -> Option<(String, String)> {
 }
 const TARBALL_CONCURRENCY: usize = 10;
 
+/// Tarballs by URL, plus their total size in bytes (for eviction).
+type TarballCache = (HashMap<String, Rc<Vec<u8>>>, usize);
+
 thread_local! {
     static PACKUMENTS: RefCell<HashMap<String, Rc<Value>>> = RefCell::new(HashMap::new());
-    static TARBALLS: RefCell<(HashMap<String, Rc<Vec<u8>>>, usize)> = RefCell::new((HashMap::new(), 0));
+    /// Tarball cache and its total size in bytes.
+    static TARBALLS: RefCell<TarballCache> = RefCell::new((HashMap::new(), 0));
 }
 
 fn green(s: &str, tty: bool) -> String {
-    if tty { format!("\x1b[32m{}\x1b[0m", s) } else { s.to_string() }
+    if tty {
+        format!("\x1b[32m{}\x1b[0m", s)
+    } else {
+        s.to_string()
+    }
 }
 fn dim(s: &str, tty: bool) -> String {
-    if tty { format!("\x1b[90m{}\x1b[0m", s) } else { s.to_string() }
+    if tty {
+        format!("\x1b[90m{}\x1b[0m", s)
+    } else {
+        s.to_string()
+    }
 }
 fn yellow(s: &str, tty: bool) -> String {
-    if tty { format!("\x1b[33m{}\x1b[0m", s) } else { s.to_string() }
+    if tty {
+        format!("\x1b[33m{}\x1b[0m", s)
+    } else {
+        s.to_string()
+    }
 }
 fn red(s: &str, tty: bool) -> String {
-    if tty { format!("\x1b[31m{}\x1b[0m", s) } else { s.to_string() }
+    if tty {
+        format!("\x1b[31m{}\x1b[0m", s)
+    } else {
+        s.to_string()
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -84,13 +104,17 @@ pub async fn fetch_packument(k: &Kernel, name: &str) -> Result<Rc<Value>, String
             .fetch(FetchRequest {
                 url: url.clone(),
                 method: "GET".into(),
-                headers: vec![("accept".into(), "application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8".into())],
+                headers: vec![(
+                    "accept".into(),
+                    "application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8".into(),
+                )],
                 body: None,
             })
             .await;
         match resp {
             Ok(r) if r.status == 200 => {
-                let v: Value = serde_json::from_slice(&r.body).map_err(|e| format!("invalid metadata for {}: {}", name, e))?;
+                let v: Value =
+                    serde_json::from_slice(&r.body).map_err(|e| format!("invalid metadata for {}: {}", name, e))?;
                 let v = Rc::new(v);
                 PACKUMENTS.with(|c| c.borrow_mut().insert(name.to_string(), v.clone()));
                 return Ok(v);
@@ -111,7 +135,11 @@ async fn fetch_tarball(k: &Kernel, url: &str) -> Result<Rc<Vec<u8>>, String> {
     let real = tarball_url(k, url);
     let mut last_err = String::new();
     for attempt in 0..3 {
-        match k.host().fetch(FetchRequest { url: real.clone(), method: "GET".into(), headers: vec![], body: None }).await {
+        match k
+            .host()
+            .fetch(FetchRequest { url: real.clone(), method: "GET".into(), headers: vec![], body: None })
+            .await
+        {
             Ok(r) if r.status == 200 => {
                 let body = Rc::new(r.body);
                 TARBALLS.with(|c| {
@@ -138,7 +166,11 @@ fn verify_integrity(data: &[u8], integrity: Option<&str>, shasum: Option<&str>) 
         for item in int.split_whitespace() {
             if let Some(b64) = item.strip_prefix("sha512-") {
                 let got = base64::engine::general_purpose::STANDARD.encode(sha2::Sha512::digest(data));
-                return if got == b64 { Ok(()) } else { Err(format!("integrity mismatch (expected sha512-{}, got sha512-{})", b64, got)) };
+                return if got == b64 {
+                    Ok(())
+                } else {
+                    Err(format!("integrity mismatch (expected sha512-{}, got sha512-{})", b64, got))
+                };
             }
         }
         for item in int.split_whitespace() {
@@ -247,7 +279,9 @@ fn dep_map(v: &Value, key: &str) -> Vec<(String, String)> {
 
 fn has_native_constraints(m: &Value) -> bool {
     let os_ok = match m.get("os").and_then(|o| o.as_array()) {
-        Some(list) if !list.is_empty() => list.iter().any(|x| x.as_str() == Some("linux")) && !list.iter().any(|x| x.as_str() == Some("!linux")),
+        Some(list) if !list.is_empty() => {
+            list.iter().any(|x| x.as_str() == Some("linux")) && !list.iter().any(|x| x.as_str() == Some("!linux"))
+        }
         _ => true,
     };
     let has_cpu = m.get("cpu").and_then(|c| c.as_array()).map(|l| !l.is_empty()).unwrap_or(false);
@@ -312,7 +346,9 @@ pub async fn install(ctx: &Ctx, root: &str, opts: InstallOpts) -> Result<usize, 
     let pkg_path = path::join(root, "package.json");
     let pkg: Value = {
         let vfs = k.vfs();
-        let data = vfs.read_file(&pkg_path).map_err(|_| format!("Could not read package.json: ENOENT: no such file or directory, open '{}'", pkg_path))?;
+        let data = vfs.read_file(&pkg_path).map_err(|_| {
+            format!("Could not read package.json: ENOENT: no such file or directory, open '{}'", pkg_path)
+        })?;
         serde_json::from_slice(data).map_err(|e| format!("Invalid package.json: {}", e))?
     };
     let root_name = pkg.get("name").and_then(|n| n.as_str()).unwrap_or("project").to_string();
@@ -375,7 +411,11 @@ pub async fn install(ctx: &Ctx, root: &str, opts: InstallOpts) -> Result<usize, 
                             resolved,
                             integrity: e.get("integrity").and_then(|v| v.as_str()).map(String::from),
                             shasum: None,
-                            real_name: e.get("name").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(|| name.clone()),
+                            real_name: e
+                                .get("name")
+                                .and_then(|v| v.as_str())
+                                .map(String::from)
+                                .unwrap_or_else(|| name.clone()),
                         });
                         tree.nodes[parent].children.insert(name, i);
                         by_path.insert(p.clone(), i);
@@ -390,10 +430,22 @@ pub async fn install(ctx: &Ctx, root: &str, opts: InstallOpts) -> Result<usize, 
     if !from_lock {
         let mut queue: VecDeque<DepReq> = VecDeque::new();
         let mut seen_peer_warn = HashSet::new();
-        let mut push_deps = |queue: &mut VecDeque<DepReq>, m: &Value, from: usize, dev_parent: bool, is_root: bool, opt_parent: bool| {
+        let push_deps = |queue: &mut VecDeque<DepReq>,
+                         m: &Value,
+                         from: usize,
+                         dev_parent: bool,
+                         is_root: bool,
+                         opt_parent: bool| {
             let mut add = |list: Vec<(String, String)>, dev: bool, optional: bool, peer: bool| {
                 for (n, s) in list {
-                    queue.push_back(DepReq { name: n, spec: s, from, dev: dev || dev_parent, optional: optional || opt_parent, peer });
+                    queue.push_back(DepReq {
+                        name: n,
+                        spec: s,
+                        from,
+                        dev: dev || dev_parent,
+                        optional: optional || opt_parent,
+                        peer,
+                    });
                 }
             };
             add(dep_map(m, "dependencies"), false, false, false);
@@ -405,7 +457,13 @@ pub async fn install(ctx: &Ctx, root: &str, opts: InstallOpts) -> Result<usize, 
             let peer_meta = m.get("peerDependenciesMeta").and_then(|x| x.as_object());
             let peers: Vec<(String, String)> = dep_map(m, "peerDependencies")
                 .into_iter()
-                .filter(|(n, _)| !peer_meta.and_then(|pm| pm.get(n)).and_then(|x| x.get("optional")).and_then(|o| o.as_bool()).unwrap_or(false))
+                .filter(|(n, _)| {
+                    !peer_meta
+                        .and_then(|pm| pm.get(n))
+                        .and_then(|x| x.get("optional"))
+                        .and_then(|o| o.as_bool())
+                        .unwrap_or(false)
+                })
                 .collect();
             add(peers, false, false, true);
         };
@@ -418,8 +476,14 @@ pub async fn install(ctx: &Ctx, root: &str, opts: InstallOpts) -> Result<usize, 
                 queue
                     .iter()
                     .filter_map(|r| {
-                        let real = alias_target(&r.spec).or_else(|| substitute(&r.name, &r.spec)).map(|(n, _)| n).unwrap_or_else(|| r.name.clone());
-                        if is_registry_spec(&r.spec) && PACKUMENTS.with(|c| !c.borrow().contains_key(&real)) && set.insert(real.clone()) {
+                        let real = alias_target(&r.spec)
+                            .or_else(|| substitute(&r.name, &r.spec))
+                            .map(|(n, _)| n)
+                            .unwrap_or_else(|| r.name.clone());
+                        if is_registry_spec(&r.spec)
+                            && PACKUMENTS.with(|c| !c.borrow().contains_key(&real))
+                            && set.insert(real.clone())
+                        {
                             Some(real)
                         } else {
                             None
@@ -429,7 +493,7 @@ pub async fn install(ctx: &Ctx, root: &str, opts: InstallOpts) -> Result<usize, 
             };
             if !names.is_empty() {
                 rep.progress(&format!("resolving {} packages ({} done)…", names.len(), processed));
-                let results: Vec<(String, Result<Rc<Value>, String>)> = stream::iter(names.into_iter())
+                let results: Vec<(String, Result<Rc<Value>, String>)> = stream::iter(names)
                     .map(|n| async move {
                         let r = fetch_packument(k, &n).await;
                         (n, r)
@@ -451,7 +515,9 @@ pub async fn install(ctx: &Ctx, root: &str, opts: InstallOpts) -> Result<usize, 
                     rep.warn(&format!("skipping {}@{}: only registry dependencies are supported", req.name, req.spec));
                     continue;
                 }
-                let (real_name, spec) = alias_target(&req.spec).or_else(|| substitute(&req.name, &req.spec)).unwrap_or_else(|| (req.name.clone(), req.spec.clone()));
+                let (real_name, spec) = alias_target(&req.spec)
+                    .or_else(|| substitute(&req.name, &req.spec))
+                    .unwrap_or_else(|| (req.name.clone(), req.spec.clone()));
                 // Already satisfied?
                 if let Some(existing) = tree.find(req.from, &req.name) {
                     let ev = &tree.nodes[existing].version;
@@ -497,7 +563,12 @@ pub async fn install(ctx: &Ctx, root: &str, opts: InstallOpts) -> Result<usize, 
                     }
                 }
                 // Placement: hoist to root if free, otherwise nest under the requester.
-                let place_at = if !tree.nodes[0].children.contains_key(&req.name) && no_shadow(&tree, req.from, &req.name) { 0 } else { req.from };
+                let place_at =
+                    if !tree.nodes[0].children.contains_key(&req.name) && no_shadow(&tree, req.from, &req.name) {
+                        0
+                    } else {
+                        req.from
+                    };
                 if tree.nodes[place_at].children.contains_key(&req.name) {
                     // Root already has a conflicting direct dependency; keep root's.
                     continue;
@@ -560,7 +631,8 @@ pub async fn install(ctx: &Ctx, root: &str, opts: InstallOpts) -> Result<usize, 
                 let n = &tree_ref.nodes[i];
                 let r = async {
                     let data = fetch_tarball(k, &n.resolved).await?;
-                    verify_integrity(&data, n.integrity.as_deref(), n.shasum.as_deref()).map_err(|e| format!("{}@{}: {}", n.name, n.version, e))?;
+                    verify_integrity(&data, n.integrity.as_deref(), n.shasum.as_deref())
+                        .map_err(|e| format!("{}@{}: {}", n.name, n.version, e))?;
                     let raw = tar::gunzip(&data)?;
                     let entries = tar::untar(&raw)?;
                     let dest = path::join(root, &n.path);
@@ -580,7 +652,8 @@ pub async fn install(ctx: &Ctx, root: &str, opts: InstallOpts) -> Result<usize, 
                             match e.kind {
                                 b'0' => {
                                     let _ = vfs.mkdir(&path::dirname(&p), true);
-                                    vfs.write_file(&p, &e.data, WriteOpts::overwrite()).map_err(|er| format!("{}: {}", p, er))?;
+                                    vfs.write_file(&p, &e.data, WriteOpts::overwrite())
+                                        .map_err(|er| format!("{}: {}", p, er))?;
                                     if e.mode & 0o111 != 0 {
                                         let _ = vfs.chmod(&p, 0o755);
                                     }
@@ -603,7 +676,10 @@ pub async fn install(ctx: &Ctx, root: &str, opts: InstallOpts) -> Result<usize, 
                 match r {
                     Ok(()) => {
                         let has_scripts = n.manifest.get("hasInstallScript").and_then(|h| h.as_bool()).unwrap_or(false)
-                            || n.manifest.get("scripts").and_then(|s| s.get("postinstall").or(s.get("install"))).is_some();
+                            || n.manifest
+                                .get("scripts")
+                                .and_then(|s| s.get("postinstall").or(s.get("install")))
+                                .is_some();
                         if has_scripts {
                             scripts_ref.borrow_mut().push(n.name.clone());
                         }
@@ -655,8 +731,7 @@ pub async fn install(ctx: &Ctx, root: &str, opts: InstallOpts) -> Result<usize, 
 
     // ---- Bin links
     let _ = k.with_vfs(|v| v.rm(&path::join(&node_modules, ".bin"), true, true));
-    for i in 1..tree.nodes.len() {
-        let n = &tree.nodes[i];
+    for n in tree.nodes.iter().skip(1) {
         let pkg_dir = path::join(root, &n.path);
         let manifest: Value = k
             .vfs()
@@ -668,7 +743,10 @@ pub async fn install(ctx: &Ctx, root: &str, opts: InstallOpts) -> Result<usize, 
         if bins.is_empty() {
             continue;
         }
-        let bin_dir = path::join(&path::dirname(&pkg_dir).replace("/@", "/@").trim_end_matches(&format!("/{}", n.name.split('/').next().unwrap_or(""))).to_string(), "");
+        let bin_dir = path::join(
+            path::dirname(&pkg_dir).trim_end_matches(&format!("/{}", n.name.split('/').next().unwrap_or(""))),
+            "",
+        );
         let _ = bin_dir;
         // .bin lives in the node_modules directory containing the package
         let nm_dir = {
@@ -793,7 +871,10 @@ pub fn bin_entries(manifest: &Value, name: &str) -> Vec<(String, String)> {
             let base = name.rsplit('/').next().unwrap_or(name).to_string();
             vec![(base, s.clone())]
         }
-        Some(Value::Object(o)) => o.iter().filter_map(|(k, v)| v.as_str().map(|s| (k.rsplit('/').next().unwrap_or(k).to_string(), s.to_string()))).collect(),
+        Some(Value::Object(o)) => o
+            .iter()
+            .filter_map(|(k, v)| v.as_str().map(|s| (k.rsplit('/').next().unwrap_or(k).to_string(), s.to_string())))
+            .collect(),
         _ => Vec::new(),
     }
 }
@@ -972,7 +1053,13 @@ async fn npm_cli(ctx: &Ctx, args: Vec<String>) -> i32 {
             after_dashdash.push(a.clone());
         } else if a == "--" {
             seen_dd = true;
-        } else if a.starts_with('-') && positional.len() <= 1 || (a.starts_with("--") && !positional.first().map(|c| c == "run" || c == "run-script" || c == "exec" || c == "x").unwrap_or(false)) {
+        } else if a.starts_with('-') && positional.len() <= 1
+            || (a.starts_with("--")
+                && !positional
+                    .first()
+                    .map(|c| c == "run" || c == "run-script" || c == "exec" || c == "x")
+                    .unwrap_or(false))
+        {
             flags.push(a.clone());
         } else {
             positional.push(a.clone());
@@ -1002,7 +1089,11 @@ async fn npm_cli(ctx: &Ctx, args: Vec<String>) -> i32 {
                     ctx.err(&format!("{} code ENOENT\nnpm error path {}/package.json\n", red("npm error", tty), root));
                     return 254;
                 }
-                write_pkg(&ctx.k, &root, &json!({ "name": path::basename(&root), "version": "1.0.0", "dependencies": {} }));
+                write_pkg(
+                    &ctx.k,
+                    &root,
+                    &json!({ "name": path::basename(&root), "version": "1.0.0", "dependencies": {} }),
+                );
             }
             if ci {
                 let _ = ctx.k.with_vfs(|v| v.rm(&path::join(&root, "node_modules"), true, true));
@@ -1030,7 +1121,13 @@ async fn npm_cli(ctx: &Ctx, args: Vec<String>) -> i32 {
                     } else {
                         range.clone()
                     };
-                    let key = if save_dev { "devDependencies" } else if save_opt { "optionalDependencies" } else { "dependencies" };
+                    let key = if save_dev {
+                        "devDependencies"
+                    } else if save_opt {
+                        "optionalDependencies"
+                    } else {
+                        "dependencies"
+                    };
                     for other in ["dependencies", "devDependencies", "optionalDependencies"] {
                         if other != key {
                             if let Some(o) = pkg.get_mut(other).and_then(|d| d.as_object_mut()) {
@@ -1068,7 +1165,13 @@ async fn npm_cli(ctx: &Ctx, args: Vec<String>) -> i32 {
                 let _ = ctx.k.with_vfs(|v| v.rm(&path::join(&root, &format!("node_modules/{}", name)), true, true));
             }
             write_pkg(&ctx.k, &root, &pkg);
-            match install(ctx, &root, InstallOpts { production: false, use_lock: false, quiet: false, ignore_scripts: true }).await {
+            match install(
+                ctx,
+                &root,
+                InstallOpts { production: false, use_lock: false, quiet: false, ignore_scripts: true },
+            )
+            .await
+            {
                 Ok(_) => 0,
                 Err(e) => {
                     ctx.err(&format!("{} {}\n", red("npm error", tty), e));
@@ -1083,7 +1186,10 @@ async fn npm_cli(ctx: &Ctx, args: Vec<String>) -> i32 {
                 if scripts.is_empty() {
                     return 0;
                 }
-                let mut out = format!("Scripts available in {} via `npm run-script`:\n", pkg.get("name").and_then(|n| n.as_str()).unwrap_or(""));
+                let mut out = format!(
+                    "Scripts available in {} via `npm run-script`:\n",
+                    pkg.get("name").and_then(|n| n.as_str()).unwrap_or("")
+                );
                 for (k2, v) in scripts {
                     out.push_str(&format!("  {}\n    {}\n", k2, v.as_str().unwrap_or("")));
                 }
@@ -1094,7 +1200,11 @@ async fn npm_cli(ctx: &Ctx, args: Vec<String>) -> i32 {
             extra.extend(after_dashdash);
             let silent = has(&["--silent", "-s"]);
             if pkg.get("scripts").and_then(|s| s.get(name.as_str())).is_none() {
-                ctx.err(&format!("{} Missing script: \"{}\"\n\nTo see a list of scripts, run:\n  npm run\n", red("npm error", tty), name));
+                ctx.err(&format!(
+                    "{} Missing script: \"{}\"\n\nTo see a list of scripts, run:\n  npm run\n",
+                    red("npm error", tty),
+                    name
+                ));
                 return 1;
             }
             if let Some(code) = run_script(ctx, &root, &pkg, &format!("pre{}", name), &[], silent).await {
@@ -1170,7 +1280,12 @@ async fn npm_cli(ctx: &Ctx, args: Vec<String>) -> i32 {
         }
         "ls" | "list" | "la" | "ll" => {
             let pkg = read_pkg(&ctx.k, &root).unwrap_or(json!({}));
-            let mut out = format!("{}@{} {}\n", pkg.get("name").and_then(|v| v.as_str()).unwrap_or(""), pkg.get("version").and_then(|v| v.as_str()).unwrap_or(""), root);
+            let mut out = format!(
+                "{}@{} {}\n",
+                pkg.get("name").and_then(|v| v.as_str()).unwrap_or(""),
+                pkg.get("version").and_then(|v| v.as_str()).unwrap_or(""),
+                root
+            );
             let mut deps: Vec<String> = Vec::new();
             for key in ["dependencies", "devDependencies", "optionalDependencies"] {
                 deps.extend(dep_map(&pkg, key).into_iter().map(|(n, _)| n));
@@ -1178,7 +1293,8 @@ async fn npm_cli(ctx: &Ctx, args: Vec<String>) -> i32 {
             deps.sort();
             let len = deps.len();
             for (i, d) in deps.iter().enumerate() {
-                let v = read_pkg(&ctx.k, &path::join(&root, &format!("node_modules/{}", d))).and_then(|p| p.get("version").and_then(|v| v.as_str()).map(String::from));
+                let v = read_pkg(&ctx.k, &path::join(&root, &format!("node_modules/{}", d)))
+                    .and_then(|p| p.get("version").and_then(|v| v.as_str()).map(String::from));
                 let branch = if i + 1 == len { "└──" } else { "├──" };
                 out.push_str(&match v {
                     Some(v) => format!("{} {}@{}\n", branch, d, v),
@@ -1199,10 +1315,21 @@ async fn npm_cli(ctx: &Ctx, args: Vec<String>) -> i32 {
                     let v = pick_version(&pkt, &range).unwrap_or_default();
                     let m = &pkt["versions"][&v];
                     if let Some(field) = rest.get(1) {
-                        let val = if field == "versions" { json!(pkt["versions"].as_object().map(|o| o.keys().cloned().collect::<Vec<_>>()).unwrap_or_default()) } else if field == "dist-tags" { pkt["dist-tags"].clone() } else { m.get(field).cloned().unwrap_or(Value::Null) };
+                        let val = if field == "versions" {
+                            json!(pkt["versions"]
+                                .as_object()
+                                .map(|o| o.keys().cloned().collect::<Vec<_>>())
+                                .unwrap_or_default())
+                        } else if field == "dist-tags" {
+                            pkt["dist-tags"].clone()
+                        } else {
+                            m.get(field).cloned().unwrap_or(Value::Null)
+                        };
                         match val {
                             Value::String(s) => ctx.out(&format!("{}\n", s)),
-                            other => ctx.out(&format!("{}\n", serde_json::to_string_pretty(&other).unwrap_or_default())),
+                            other => {
+                                ctx.out(&format!("{}\n", serde_json::to_string_pretty(&other).unwrap_or_default()))
+                            }
                         }
                     } else {
                         let deps = m.get("dependencies").and_then(|d| d.as_object()).map(|d| d.len()).unwrap_or(0);
@@ -1213,7 +1340,14 @@ async fn npm_cli(ctx: &Ctx, args: Vec<String>) -> i32 {
                             m.get("license").and_then(|l| l.as_str()).unwrap_or("Proprietary"),
                             deps,
                             m.get("description").and_then(|d| d.as_str()).unwrap_or(""),
-                            pkt["dist-tags"].as_object().map(|o| o.iter().map(|(k2, v2)| format!("{}: {}", k2, v2.as_str().unwrap_or(""))).collect::<Vec<_>>().join("\n")).unwrap_or_default()
+                            pkt["dist-tags"]
+                                .as_object()
+                                .map(|o| o
+                                    .iter()
+                                    .map(|(k2, v2)| format!("{}: {}", k2, v2.as_str().unwrap_or("")))
+                                    .collect::<Vec<_>>()
+                                    .join("\n"))
+                                .unwrap_or_default()
                         ));
                     }
                     0
@@ -1238,7 +1372,11 @@ async fn npm_cli(ctx: &Ctx, args: Vec<String>) -> i32 {
                 }
                 Some("set") => {
                     if let Some(kv) = rest.get(1) {
-                        if let Some(v) = kv.strip_prefix("registry=").or(if kv == "registry" { rest.get(2).map(|s| s.as_str()) } else { None }) {
+                        if let Some(v) = kv.strip_prefix("registry=").or(if kv == "registry" {
+                            rest.get(2).map(|s| s.as_str())
+                        } else {
+                            None
+                        }) {
                             ctx.k.0.config.borrow_mut().registry = v.trim_end_matches('/').to_string();
                             PACKUMENTS.with(|c| c.borrow_mut().clear());
                         }
@@ -1283,7 +1421,11 @@ async fn npm_cli(ctx: &Ctx, args: Vec<String>) -> i32 {
         }
         other => {
             // `npm <script>` is not npm behaviour, but give a helpful message.
-            ctx.err(&format!("{} Unknown command: \"{}\"\n\nTo see a list of supported npm commands, run:\n  npm help\n", red("npm error", tty), other));
+            ctx.err(&format!(
+                "{} Unknown command: \"{}\"\n\nTo see a list of supported npm commands, run:\n  npm help\n",
+                red("npm error", tty),
+                other
+            ));
             1
         }
     }
@@ -1387,9 +1529,19 @@ async fn npx_run(ctx: &Ctx, args: Vec<String>, _from_npm: bool) -> i32 {
         .and_then(|p| p.get("version").and_then(|v| v.as_str()).map(String::from));
     if installed.as_deref() != Some(&version) {
         let _ = ctx.k.with_vfs(|v| v.mkdir(&cache_dir, true));
-        write_pkg(&ctx.k, &cache_dir, &json!({ "name": "npx-cache", "version": "0.0.0", "dependencies": { pname.clone(): version.clone() } }));
+        write_pkg(
+            &ctx.k,
+            &cache_dir,
+            &json!({ "name": "npx-cache", "version": "0.0.0", "dependencies": { pname.clone(): version.clone() } }),
+        );
         ctx.err(&dim(&format!("Need to install the following packages:\n{}@{}\n", pname, version), tty));
-        if let Err(e) = install(ctx, &cache_dir, InstallOpts { production: true, use_lock: false, quiet: true, ignore_scripts: true }).await {
+        if let Err(e) = install(
+            ctx,
+            &cache_dir,
+            InstallOpts { production: true, use_lock: false, quiet: true, ignore_scripts: true },
+        )
+        .await
+        {
             ctx.err(&format!("{} {}\n", red("npm error", tty), e));
             return 1;
         }
@@ -1408,7 +1560,10 @@ async fn npx_run(ctx: &Ctx, args: Vec<String>, _from_npm: bool) -> i32 {
     };
     let bin_path = path::join(&path::join(&cache_dir, &format!("node_modules/{}", pname)), &rel);
     let mut env2 = env.clone();
-    env2.insert("PATH".into(), format!("{}:{}", path::join(&cache_dir, "node_modules/.bin"), env.get("PATH").cloned().unwrap_or_default()));
+    env2.insert(
+        "PATH".into(),
+        format!("{}:{}", path::join(&cache_dir, "node_modules/.bin"), env.get("PATH").cloned().unwrap_or_default()),
+    );
     let mut argv = vec![bin_path];
     argv.extend(cmd_args[1..].iter().cloned());
     run_child(ctx, argv, &ctx.cwd, env2).await
@@ -1442,7 +1597,9 @@ pub fn pnpm_main(ctx: Ctx) -> LocalBoxFuture<'static, i32> {
                 ctx.out("9.12.0\n");
                 return 0;
             }
-            Some("run") | Some("test") | Some("start") | Some("init") | Some("ls") | Some("list") | Some("view") => args.clone(),
+            Some("run") | Some("test") | Some("start") | Some("init") | Some("ls") | Some("list") | Some("view") => {
+                args.clone()
+            }
             Some(_) => {
                 let mut v = vec!["run".to_string()];
                 v.extend(args.iter().cloned());

@@ -7,7 +7,7 @@ exclude = ["crates/owc-proxy"]
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-repository = "https://github.com/openwebcontainer/openwebcontainer"
+repository = "https://github.com/jamiephan/openwebcontainer"
 
 [profile.release]
 opt-level = "s"

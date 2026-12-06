@@ -96,10 +96,7 @@ pub fn relative(from: &str, to: &str) -> String {
     while i < fc.len() && i < tc.len() && fc[i] == tc[i] {
         i += 1;
     }
-    let mut parts: Vec<&str> = Vec::new();
-    for _ in i..fc.len() {
-        parts.push("..");
-    }
+    let mut parts: Vec<&str> = vec![".."; fc.len() - i];
     parts.extend_from_slice(&tc[i..]);
     parts.join("/")
 }

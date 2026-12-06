@@ -89,12 +89,8 @@ pub struct HostPolicy {
 
 impl HostPolicy {
     pub fn new(allowed_hosts: Option<&str>, block_private: bool) -> Self {
-        let allowed = allowed_hosts
-            .unwrap_or("")
-            .split(',')
-            .map(normalize_hostname)
-            .filter(|s| !s.is_empty())
-            .collect();
+        let allowed =
+            allowed_hosts.unwrap_or("").split(',').map(normalize_hostname).filter(|s| !s.is_empty()).collect();
         HostPolicy { allowed, block_private }
     }
 
@@ -118,9 +114,7 @@ impl HostPolicy {
             }
         }
         if !self.allowed.is_empty() && !self.allowed.iter().any(|p| host_matches(p, &name)) {
-            return Err(Reject::forbidden(format!(
-                "destination '{name}' is not in ALLOWED_HOSTS"
-            )));
+            return Err(Reject::forbidden(format!("destination '{name}' is not in ALLOWED_HOSTS")));
         }
         Ok(())
     }
@@ -238,9 +232,10 @@ fn is_private_v4(ip: Ipv4Addr) -> bool {
 
 /// Parse and validate an absolute http(s) proxy target URL.
 pub fn parse_target_url(raw: Option<&str>) -> Result<Url, Reject> {
-    let raw = raw.map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| {
-        Reject::bad_request("missing 'url' query parameter (absolute http(s) URL)")
-    })?;
+    let raw = raw
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| Reject::bad_request("missing 'url' query parameter (absolute http(s) URL)"))?;
     let url = Url::parse(raw).map_err(|e| Reject::bad_request(format!("invalid url: {e}")))?;
     match url.scheme() {
         "http" | "https" => {}
@@ -273,15 +268,7 @@ pub fn check_url(policy: &HostPolicy, url: &Url) -> Result<(), Reject> {
 // Header filtering
 // ---------------------------------------------------------------------------
 
-const HOP_BY_HOP: &[&str] = &[
-    "connection",
-    "keep-alive",
-    "transfer-encoding",
-    "upgrade",
-    "te",
-    "trailer",
-    "trailers",
-];
+const HOP_BY_HOP: &[&str] = &["connection", "keep-alive", "transfer-encoding", "upgrade", "te", "trailer", "trailers"];
 
 fn is_hop_by_hop(name: &str) -> bool {
     HOP_BY_HOP.contains(&name) || name.starts_with("proxy-")
@@ -301,8 +288,8 @@ pub enum RequestHeader {
 pub fn classify_request_header(name: &str) -> RequestHeader {
     match name {
         "x-owc-cookie" => RequestHeader::Rename("cookie"),
-        "host" | "origin" | "referer" | "cookie" | "x-real-ip" | "content-length"
-        | "accept-encoding" | "true-client-ip" | "forwarded" | "via" => RequestHeader::Drop,
+        "host" | "origin" | "referer" | "cookie" | "x-real-ip" | "content-length" | "accept-encoding"
+        | "true-client-ip" | "forwarded" | "via" => RequestHeader::Drop,
         n if is_hop_by_hop(n) => RequestHeader::Drop,
         n if n.starts_with("cf-")
             || n.starts_with("x-forwarded-")
@@ -316,9 +303,7 @@ pub fn classify_request_header(name: &str) -> RequestHeader {
 }
 
 /// Filter a list of request headers for forwarding upstream.
-pub fn filter_request_headers<'a>(
-    headers: impl IntoIterator<Item = (&'a str, &'a str)>,
-) -> Vec<(String, String)> {
+pub fn filter_request_headers<'a>(headers: impl IntoIterator<Item = (&'a str, &'a str)>) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for (name, value) in headers {
         let lname = name.to_ascii_lowercase();
@@ -504,7 +489,7 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&health_json(true)).unwrap();
         assert_eq!(v["ok"], true);
         assert_eq!(v["name"], "owc-proxy");
-        assert_eq!(v["version"], "0.1.0");
+        assert_eq!(v["version"], VERSION);
         assert_eq!(v["relay"], true);
         let e: serde_json::Value = serde_json::from_str(&error_json("x \"y\"")).unwrap();
         assert_eq!(e["error"], "x \"y\"");
@@ -526,13 +511,28 @@ mod tests {
     #[test]
     fn private_ips() {
         for ip in [
-            "127.0.0.1", "127.1.2.3", "10.0.0.1", "172.16.0.1", "172.31.255.255", "192.168.1.1",
-            "169.254.169.254", "0.0.0.0", "100.64.0.1", "255.255.255.255", "::1", "::",
-            "fc00::1", "fd12:3456::1", "fe80::1", "::ffff:127.0.0.1", "::ffff:10.1.1.1",
+            "127.0.0.1",
+            "127.1.2.3",
+            "10.0.0.1",
+            "172.16.0.1",
+            "172.31.255.255",
+            "192.168.1.1",
+            "169.254.169.254",
+            "0.0.0.0",
+            "100.64.0.1",
+            "255.255.255.255",
+            "::1",
+            "::",
+            "fc00::1",
+            "fd12:3456::1",
+            "fe80::1",
+            "::ffff:127.0.0.1",
+            "::ffff:10.1.1.1",
         ] {
             assert!(is_private_ip(ip.parse().unwrap()), "{ip} should be private");
         }
-        for ip in ["8.8.8.8", "1.1.1.1", "172.32.0.1", "172.15.0.1", "192.169.0.1", "2606:4700::1111", "::ffff:8.8.8.8"] {
+        for ip in ["8.8.8.8", "1.1.1.1", "172.32.0.1", "172.15.0.1", "192.169.0.1", "2606:4700::1111", "::ffff:8.8.8.8"]
+        {
             assert!(!is_private_ip(ip.parse().unwrap()), "{ip} should be public");
         }
     }
@@ -544,10 +544,19 @@ mod tests {
         assert!(chk("https://example.com/").is_ok());
         assert!(chk("https://8.8.8.8/").is_ok());
         for u in [
-            "http://localhost/", "http://LOCALHOST./", "http://foo.localhost:3000/",
-            "http://127.0.0.1/", "http://2130706433/", "http://0x7f.1/", "http://[::1]/",
-            "http://10.1.2.3/", "http://169.254.169.254/latest/meta-data", "http://0.0.0.0/",
-            "http://[fe80::1]/", "http://[fd00::1]/", "http://[::ffff:192.168.0.1]/",
+            "http://localhost/",
+            "http://LOCALHOST./",
+            "http://foo.localhost:3000/",
+            "http://127.0.0.1/",
+            "http://2130706433/",
+            "http://0x7f.1/",
+            "http://[::1]/",
+            "http://10.1.2.3/",
+            "http://169.254.169.254/latest/meta-data",
+            "http://0.0.0.0/",
+            "http://[fe80::1]/",
+            "http://[fd00::1]/",
+            "http://[::ffff:192.168.0.1]/",
         ] {
             assert_eq!(chk(u).unwrap_err().status, 403, "{u}");
         }
@@ -619,15 +628,34 @@ mod tests {
     #[test]
     fn request_headers() {
         let input = [
-            ("Host", "proxy.dev"), ("Origin", "https://app"), ("Referer", "https://app/x"),
-            ("Cookie", "session=mine"), ("CF-Connecting-IP", "1.2.3.4"), ("cf-ray", "x"),
-            ("X-Forwarded-For", "1.2.3.4"), ("X-Forwarded-Proto", "https"), ("X-Real-IP", "1.2.3.4"),
-            ("Sec-Fetch-Mode", "cors"), ("sec-ch-ua", "x"), ("Connection", "keep-alive"),
-            ("Keep-Alive", "5"), ("Transfer-Encoding", "chunked"), ("Upgrade", "h2c"), ("TE", "trailers"),
-            ("Trailer", "x"), ("Proxy-Authorization", "x"), ("Proxy-Connection", "x"),
-            ("Content-Length", "3"), ("Accept-Encoding", "gzip"), ("X-OWC-Internal", "1"),
-            ("Accept", "application/json"), ("Authorization", "Bearer t"), ("Content-Type", "text/plain"),
-            ("User-Agent", "node"), ("X-Custom", "1"), ("X-OWC-Cookie", "a=1; b=2"),
+            ("Host", "proxy.dev"),
+            ("Origin", "https://app"),
+            ("Referer", "https://app/x"),
+            ("Cookie", "session=mine"),
+            ("CF-Connecting-IP", "1.2.3.4"),
+            ("cf-ray", "x"),
+            ("X-Forwarded-For", "1.2.3.4"),
+            ("X-Forwarded-Proto", "https"),
+            ("X-Real-IP", "1.2.3.4"),
+            ("Sec-Fetch-Mode", "cors"),
+            ("sec-ch-ua", "x"),
+            ("Connection", "keep-alive"),
+            ("Keep-Alive", "5"),
+            ("Transfer-Encoding", "chunked"),
+            ("Upgrade", "h2c"),
+            ("TE", "trailers"),
+            ("Trailer", "x"),
+            ("Proxy-Authorization", "x"),
+            ("Proxy-Connection", "x"),
+            ("Content-Length", "3"),
+            ("Accept-Encoding", "gzip"),
+            ("X-OWC-Internal", "1"),
+            ("Accept", "application/json"),
+            ("Authorization", "Bearer t"),
+            ("Content-Type", "text/plain"),
+            ("User-Agent", "node"),
+            ("X-Custom", "1"),
+            ("X-OWC-Cookie", "a=1; b=2"),
         ];
         let out = filter_request_headers(input.iter().copied());
         assert_eq!(
@@ -649,10 +677,20 @@ mod tests {
             assert!(keep_response_header(h, true), "{h}");
         }
         for h in [
-            "set-cookie", "Set-Cookie", "content-security-policy", "content-security-policy-report-only",
-            "x-frame-options", "strict-transport-security", "connection", "transfer-encoding",
-            "keep-alive", "proxy-authenticate", "access-control-allow-origin", "cross-origin-resource-policy",
-            "cross-origin-embedder-policy", "x-owc-final-url",
+            "set-cookie",
+            "Set-Cookie",
+            "content-security-policy",
+            "content-security-policy-report-only",
+            "x-frame-options",
+            "strict-transport-security",
+            "connection",
+            "transfer-encoding",
+            "keep-alive",
+            "proxy-authenticate",
+            "access-control-allow-origin",
+            "cross-origin-resource-policy",
+            "cross-origin-embedder-policy",
+            "x-owc-final-url",
         ] {
             assert!(!keep_response_header(h, false), "{h}");
         }
@@ -692,8 +730,14 @@ mod tests {
     fn npm_urls() {
         let r = DEFAULT_NPM_REGISTRY;
         assert_eq!(npm_upstream_url(r, "express", None).unwrap(), "https://registry.npmjs.org/express");
-        assert_eq!(npm_upstream_url("https://r.example/npm/", "/@types%2fnode", Some("")).unwrap(), "https://r.example/npm/@types%2fnode");
-        assert_eq!(npm_upstream_url(r, "@types/node", Some("write=true")).unwrap(), "https://registry.npmjs.org/@types/node?write=true");
+        assert_eq!(
+            npm_upstream_url("https://r.example/npm/", "/@types%2fnode", Some("")).unwrap(),
+            "https://r.example/npm/@types%2fnode"
+        );
+        assert_eq!(
+            npm_upstream_url(r, "@types/node", Some("write=true")).unwrap(),
+            "https://registry.npmjs.org/@types/node?write=true"
+        );
         assert_eq!(
             npm_upstream_url(r, "express/-/express-4.21.2.tgz", None).unwrap(),
             "https://registry.npmjs.org/express/-/express-4.21.2.tgz"
@@ -704,7 +748,10 @@ mod tests {
         assert_eq!(npm_upstream_url(r, "a/%2E%2E/b", None).unwrap_err().status, 400);
         assert!(is_tarball_path("/__owc/npm/express/-/express-4.21.2.tgz"));
         assert!(!is_tarball_path("/__owc/npm/express"));
-        assert_eq!(npm_accept_variant(Some("application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8")), "corgi");
+        assert_eq!(
+            npm_accept_variant(Some("application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8")),
+            "corgi"
+        );
         assert_eq!(npm_accept_variant(Some("application/json")), "json");
         assert_eq!(npm_accept_variant(None), "default");
     }

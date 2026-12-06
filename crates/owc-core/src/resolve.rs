@@ -47,13 +47,61 @@ pub struct ResolveError {
 }
 
 pub const BUILTINS: &[&str] = &[
-    "assert", "assert/strict", "async_hooks", "buffer", "child_process", "cluster", "console", "constants",
-    "crypto", "dgram", "diagnostics_channel", "dns", "dns/promises", "domain", "events", "fs", "fs/promises",
-    "http", "http2", "https", "inspector", "module", "net", "os", "path", "path/posix", "path/win32",
-    "perf_hooks", "process", "punycode", "querystring", "readline", "readline/promises", "repl", "stream",
-    "stream/consumers", "stream/promises", "stream/web", "string_decoder", "sys", "timers", "timers/promises",
-    "tls", "trace_events", "tty", "url", "util", "util/types", "v8", "vm", "wasi", "worker_threads", "zlib",
-    "test", "sqlite",
+    "assert",
+    "assert/strict",
+    "async_hooks",
+    "buffer",
+    "child_process",
+    "cluster",
+    "console",
+    "constants",
+    "crypto",
+    "dgram",
+    "diagnostics_channel",
+    "dns",
+    "dns/promises",
+    "domain",
+    "events",
+    "fs",
+    "fs/promises",
+    "http",
+    "http2",
+    "https",
+    "inspector",
+    "module",
+    "net",
+    "os",
+    "path",
+    "path/posix",
+    "path/win32",
+    "perf_hooks",
+    "process",
+    "punycode",
+    "querystring",
+    "readline",
+    "readline/promises",
+    "repl",
+    "stream",
+    "stream/consumers",
+    "stream/promises",
+    "stream/web",
+    "string_decoder",
+    "sys",
+    "timers",
+    "timers/promises",
+    "tls",
+    "trace_events",
+    "tty",
+    "url",
+    "util",
+    "util/types",
+    "v8",
+    "vm",
+    "wasi",
+    "worker_threads",
+    "zlib",
+    "test",
+    "sqlite",
 ];
 
 pub fn is_builtin(spec: &str) -> Option<String> {
@@ -76,10 +124,7 @@ pub struct Resolver {
 const CJS_EXTS: &[&str] = &[".js", ".json", ".node", ".cjs", ".mjs"];
 
 fn not_found(spec: &str, from: &str) -> ResolveError {
-    ResolveError {
-        code: "MODULE_NOT_FOUND",
-        message: format!("Cannot find module '{}' imported from {}", spec, from),
-    }
+    ResolveError { code: "MODULE_NOT_FOUND", message: format!("Cannot find module '{}' imported from {}", spec, from) }
 }
 
 impl Resolver {
@@ -98,11 +143,7 @@ impl Resolver {
                 return v.clone();
             }
         }
-        let parsed = vfs
-            .read_file(pkg_json)
-            .ok()
-            .and_then(|d| serde_json::from_slice::<Value>(d).ok())
-            .map(Rc::new);
+        let parsed = vfs.read_file(pkg_json).ok().and_then(|d| serde_json::from_slice::<Value>(d).ok()).map(Rc::new);
         self.pkg_cache.borrow_mut().insert(pkg_json.to_string(), (st.mtime_ms, parsed.clone()));
         parsed
     }
@@ -165,7 +206,10 @@ impl Resolver {
 
     fn resolve_path(&self, vfs: &Vfs, spec: &str, from_dir: &str, mode: Mode) -> Result<String, ResolveError> {
         if spec.is_empty() {
-            return Err(ResolveError { code: "ERR_INVALID_ARG_VALUE", message: "The argument 'id' must be a non-empty string".into() });
+            return Err(ResolveError {
+                code: "ERR_INVALID_ARG_VALUE",
+                message: "The argument 'id' must be a non-empty string".into(),
+            });
         }
         // file: URLs
         let spec_owned;
@@ -304,15 +348,13 @@ impl Resolver {
         spec: &str,
     ) -> Result<Option<String>, ResolveError> {
         // Normalize: string/array/conditions object => { ".": exports }
-        let is_subpath_map = exports
-            .as_object()
-            .map(|o| o.keys().next().map(|k| k.starts_with('.')).unwrap_or(false))
-            .unwrap_or(false);
+        let is_subpath_map =
+            exports.as_object().map(|o| o.keys().next().map(|k| k.starts_with('.')).unwrap_or(false)).unwrap_or(false);
         if !is_subpath_map {
             if subpath != "." {
                 return Ok(None);
             }
-            return Ok(self.resolve_target(vfs, pkg_dir, exports, None, mode, spec, false)?);
+            return self.resolve_target(vfs, pkg_dir, exports, None, mode, spec, false);
         }
         let map = exports.as_object().unwrap();
         if let Some(t) = map.get(subpath) {
@@ -325,7 +367,11 @@ impl Resolver {
         for key in map.keys() {
             if let Some(star) = key.find('*') {
                 let (prefix, suffix) = (&key[..star], &key[star + 1..]);
-                if subpath.starts_with(prefix) && subpath.len() >= key.len() - 1 && subpath.ends_with(suffix) && subpath != prefix {
+                if subpath.starts_with(prefix)
+                    && subpath.len() >= key.len() - 1
+                    && subpath.ends_with(suffix)
+                    && subpath != prefix
+                {
                     let matched = subpath[prefix.len()..subpath.len() - suffix.len()].to_string();
                     let better = match &best {
                         None => true,

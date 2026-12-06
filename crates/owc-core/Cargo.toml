@@ -4,6 +4,7 @@ description = "OpenWebContainer core: virtual filesystem, kernel, shell, npm cli
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [dependencies]
 owc-jsmod = { path = "../owc-jsmod" }

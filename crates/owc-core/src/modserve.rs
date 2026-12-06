@@ -53,9 +53,20 @@ pub fn url_encode_path(p: &str) -> String {
     let mut out = String::with_capacity(p.len());
     for b in p.bytes() {
         match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' | b'@' | b'+' | b'$' | b'!' | b'=' | b',' => {
-                out.push(b as char)
-            }
+            b'A'..=b'Z'
+            | b'a'..=b'z'
+            | b'0'..=b'9'
+            | b'/'
+            | b'-'
+            | b'_'
+            | b'.'
+            | b'~'
+            | b'@'
+            | b'+'
+            | b'$'
+            | b'!'
+            | b'='
+            | b',' => out.push(b as char),
             _ => out.push_str(&format!("%{:02X}", b)),
         }
     }
@@ -77,11 +88,54 @@ fn is_ident(s: &str) -> bool {
     }
     !matches!(
         s,
-        "break" | "case" | "catch" | "class" | "const" | "continue" | "debugger" | "default" | "delete" | "do" | "else"
-            | "export" | "extends" | "false" | "finally" | "for" | "function" | "if" | "import" | "in" | "instanceof"
-            | "new" | "null" | "return" | "super" | "switch" | "this" | "throw" | "true" | "try" | "typeof" | "var"
-            | "void" | "while" | "with" | "yield" | "let" | "static" | "enum" | "await" | "implements" | "package"
-            | "protected" | "interface" | "private" | "public" | "arguments" | "eval"
+        "break"
+            | "case"
+            | "catch"
+            | "class"
+            | "const"
+            | "continue"
+            | "debugger"
+            | "default"
+            | "delete"
+            | "do"
+            | "else"
+            | "export"
+            | "extends"
+            | "false"
+            | "finally"
+            | "for"
+            | "function"
+            | "if"
+            | "import"
+            | "in"
+            | "instanceof"
+            | "new"
+            | "null"
+            | "return"
+            | "super"
+            | "switch"
+            | "this"
+            | "throw"
+            | "true"
+            | "try"
+            | "typeof"
+            | "var"
+            | "void"
+            | "while"
+            | "with"
+            | "yield"
+            | "let"
+            | "static"
+            | "enum"
+            | "await"
+            | "implements"
+            | "package"
+            | "protected"
+            | "interface"
+            | "private"
+            | "public"
+            | "arguments"
+            | "eval"
     )
 }
 
@@ -95,7 +149,13 @@ fn named_exports(names: &[String]) -> String {
         if is_ident(name) {
             out.push_str(&format!("export const {} = __m[{}];\n", name, js_string(name)));
         } else {
-            out.push_str(&format!("const __e{} = __m[{}];\nexport {{ __e{} as {} }};\n", i, js_string(name), i, js_string(name)));
+            out.push_str(&format!(
+                "const __e{} = __m[{}];\nexport {{ __e{} as {} }};\n",
+                i,
+                js_string(name),
+                i,
+                js_string(name)
+            ));
         }
     }
     out
@@ -140,7 +200,11 @@ impl Kernel {
     /// Serve `kind` (`fs`, `builtin`, `missing`) module `rest` for the Service Worker.
     /// `base` is the URL prefix for this container, e.g. `/__owc/ab12cd`.
     pub fn serve_module(&self, base: &str, kind: &str, rest: &str, query: &str) -> ModResponse {
-        let js = |status: u16, body: String| ModResponse { status, content_type: "text/javascript; charset=utf-8", body: body.into_bytes() };
+        let js = |status: u16, body: String| ModResponse {
+            status,
+            content_type: "text/javascript; charset=utf-8",
+            body: body.into_bytes(),
+        };
         match kind {
             "builtin" => {
                 let name = crate::resolve::percent_decode(rest.trim_start_matches('/'));
@@ -165,7 +229,10 @@ impl Kernel {
                     }
                 }
                 let msg = format!("Cannot find package '{}' imported from {}", spec, from);
-                js(200, format!("const e = new Error({}); e.code = 'ERR_MODULE_NOT_FOUND'; throw e;\n", js_string(&msg)))
+                js(
+                    200,
+                    format!("const e = new Error({}); e.code = 'ERR_MODULE_NOT_FOUND'; throw e;\n", js_string(&msg)),
+                )
             }
             "fs" => {
                 let file = crate::resolve::percent_decode(rest);

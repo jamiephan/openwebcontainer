@@ -350,7 +350,11 @@ pub async fn read_line(
                 Key::Down => {
                     if hist_idx < history.len() {
                         hist_idx += 1;
-                        st.line = if hist_idx == history.len() { saved_line.clone() } else { history[hist_idx].chars().collect() };
+                        st.line = if hist_idx == history.len() {
+                            saved_line.clone()
+                        } else {
+                            history[hist_idx].chars().collect()
+                        };
                         st.cursor = st.line.len();
                         st.redraw();
                     }
@@ -432,7 +436,7 @@ pub async fn read_line(
                                     out.push_str("\r\n");
                                 }
                             }
-                            if names.len() % cols != 0 {
+                            if !names.len().is_multiple_of(cols) {
                                 out.push_str("\r\n");
                             }
                             tty.write(out.as_bytes());

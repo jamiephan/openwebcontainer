@@ -2,14 +2,47 @@
   "name": "openwebcontainer",
   "version": "0.1.0",
   "description": "Open-source in-browser Node.js runtime (WebContainer-compatible API), Rust + WebAssembly",
+  "keywords": [
+    "webcontainer",
+    "nodejs",
+    "browser",
+    "wasm",
+    "rust",
+    "sandbox",
+    "terminal",
+    "npm"
+  ],
+  "homepage": "https://github.com/jamiephan/openwebcontainer#readme",
+  "bugs": {
+    "url": "https://github.com/jamiephan/openwebcontainer/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jamiephan/openwebcontainer.git",
+    "directory": "packages/openwebcontainer"
+  },
   "license": "MIT",
   "type": "module",
-  "main": "dist/index.js",
-  "module": "dist/index.js",
+  "main": "dist/openwebcontainer.js",
+  "module": "dist/openwebcontainer.js",
   "types": "dist/index.d.ts",
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/openwebcontainer.js"
+    },
+    "./owc-sw.js": "./dist/owc-sw.js",
+    "./owc-runtime.js": "./dist/owc-runtime.js",
+    "./owc_wasm_bg.wasm": "./dist/owc_wasm_bg.wasm",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   },
   "dependencies": {},
   "devDependencies": {
