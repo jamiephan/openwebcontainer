@@ -1,0 +1,34 @@
+import keys: [ 'wasi_snapshot_preview1' ]
+import count: true
+args: ["prog", "one", "two"]
+env WASI_TEST=Some("yes") missing=None
+read: "hello world"
+after seek: "world" pos=11
+rewritten: "hello WO"
+metadata: len=8 file=true dir=false
+mtime recent: true
+readdir: ["a.txt:file", "b.bin:file", "nested:dir"]
+bytes: [0, 1, 2, 255]
+readlink: "a.txt"
+via link: "hello WO"
+link is symlink: true
+renamed: true true
+missing: NotFound
+exists: AlreadyExists
+not empty: Some(55)
+escape: Some(76)
+outside preopen: NotFound
+realtime sane: true
+slept: true
+random ok: true
+exit code: 3
+left behind: [ 'a.txt', 'nested' ] []
+file: "hello WO"
+start twice: Error ERR_WASI_ALREADY_STARTED
+no version: TypeError ERR_INVALID_ARG_TYPE
+bad version: TypeError ERR_INVALID_ARG_VALUE
+bad args: TypeError ERR_INVALID_ARG_TYPE
+unstable keys: [ 'wasi_unstable' ]
+initialize without memory: TypeError ERR_INVALID_ARG_TYPE
+start without _start: TypeError ERR_INVALID_ARG_TYPE
+initialize calls _initialize: true

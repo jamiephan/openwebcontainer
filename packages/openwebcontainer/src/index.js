@@ -12,6 +12,8 @@ import { WsBridge } from './ws-bridge.js';
 
 const enc = new TextEncoder();
 const SAB_DATA_SIZE = 4 << 20;
+/** How long a newly opened port must stay open before `server-ready` fires (ms). */
+const SERVER_READY_DELAY = 200;
 
 function randomId() {
   const b = new Uint8Array(6);
@@ -210,6 +212,7 @@ export class WebContainer {
     this._previewScript = null;
     this._tornDown = false;
     this._ports = new Set();
+    this._readyTimers = new Map();
     const proxyAbs = proxyUrl ? new URL(proxyUrl, location.href).href.replace(/\/$/, '') : null;
     this._config = { cid: this._cid, vmBase: this._vmBase, origin: location.origin, proxyUrl: proxyAbs, relay: options.relay !== false };
     this.fs = new FileSystemAPI(this);
@@ -231,16 +234,22 @@ export class WebContainer {
       terminateWorker: (pid) => {
         const w = this._workers.get(pid);
         if (w) {
+          for (const t of w.threads.values()) t.worker.terminate();
           w.worker.terminate();
           this._workers.delete(pid);
         }
       },
-      post: (pid, msgJson, bin) => {
+      post: (pid, chan, msgJson, bin) => {
         const w = this._workers.get(pid);
-        if (!w) return;
-        w.worker.postMessage({ t: 'k', msg: JSON.parse(msgJson), bin }, bin ? [bin.buffer] : []);
+        const e = chan ? w?.threads.get(chan) : w;
+        if (!e) return;
+        e.worker.postMessage({ t: 'k', msg: JSON.parse(msgJson), bin }, bin ? [bin.buffer] : []);
       },
-      completeSyscall: (pid, resp) => this._respond(pid, resp),
+      completeSyscall: (pid, chan, resp) => {
+        const w = this._workers.get(pid);
+        const e = chan ? w?.threads.get(chan) : w;
+        if (e) this._respond(e, resp);
+      },
       output: (sink, data) => this._sinks.get(sink)?.(data),
       event: (name, json) => {
         const data = JSON.parse(json);
@@ -266,48 +275,97 @@ export class WebContainer {
 
   _spawnWorker(pid, init) {
     const label = (init.argv || []).slice(0, 3).join(' ').slice(0, 60);
-    const worker = new Worker(this._runtimeUrl, { type: 'module', name: `owc ${pid}: ${label}` });
-    const sab = new SharedArrayBuffer(16 + SAB_DATA_SIZE);
-    const entry = { worker, ctrl: new Int32Array(sab, 0, 4), data: new Uint8Array(sab, 16), pending: null };
+    // worker_threads ids are allocated from a counter shared by all threads of the process.
+    const config = { ...this._config, tids: new SharedArrayBuffer(4) };
+    const entry = this._startWorker({ pid, chan: 0, init, config }, `owc ${pid}: ${label}`, { t: 'init', init }, []);
+    entry.threads = new Map();
     this._workers.set(pid, entry);
-    worker.onmessage = (e) => this._onWorkerMessage(pid, e.data);
-    worker.onerror = (e) => {
-      e.preventDefault?.();
-      const text = `owc: process ${pid} crashed: ${e.message || 'worker error'}\n`;
-      try {
-        this._kernel.message(pid, encodeMsg('write', { fd: 2 }, enc.encode(text)));
-      } catch {}
-      this._kernel.workerDied(pid, 1);
-      this._emit('error', { message: text.trim() });
-    };
-    worker.postMessage({ t: 'init', init, sab, wasm: this._wasm, config: this._config });
   }
 
-  _onWorkerMessage(pid, d) {
+  /** Start a Web Worker running the runtime, as a process' main thread (chan 0) or a thread. */
+  _startWorker(entry, name, msg, transfer) {
+    const worker = new Worker(this._runtimeUrl, { type: 'module', name });
+    const sab = new SharedArrayBuffer(16 + SAB_DATA_SIZE);
+    Object.assign(entry, { worker, ctrl: new Int32Array(sab, 0, 4), data: new Uint8Array(sab, 16), pending: null });
+    worker.onmessage = (e) => this._onWorkerMessage(entry, e.data);
+    worker.onerror = (e) => {
+      e.preventDefault?.();
+      if (entry.chan) return this._threadGone(entry, 1, { name: 'Error', message: e.message || 'worker error' });
+      const text = `owc: process ${entry.pid} crashed: ${e.message || 'worker error'}\n`;
+      try {
+        this._kernel.message(entry.pid, 0, encodeMsg('write', { fd: 2 }, enc.encode(text)));
+      } catch {}
+      this._kernel.workerDied(entry.pid, 1);
+      this._emit('error', { message: text.trim() });
+    };
+    worker.postMessage({ ...msg, sab, wasm: this._wasm, config: entry.config }, transfer);
+    return entry;
+  }
+
+  /** `new Worker()` in process `owner.pid` (from its main thread or one of its threads). */
+  _spawnThread(owner, d) {
+    const proc = this._workers.get(owner.pid);
+    if (!proc) return;
+    const spec = d.opts.spec;
+    const what = spec.file || (spec.eval !== undefined ? '[worker eval]' : '[worker data:]');
+    const name = `owc ${owner.pid}/${d.tid}: ${d.opts.name || what.split('/').pop()}`.slice(0, 80);
+    const entry = { pid: owner.pid, chan: d.tid, init: proc.init, config: proc.config, owner, children: new Set() };
+    proc.threads.set(d.tid, entry);
+    owner.children?.add(entry);
+    this._startWorker(entry, name, { t: 'init', init: proc.init, thread: { tid: d.tid, port: d.port, opts: d.opts } }, d.transfer || [d.port]);
+  }
+
+  /** A thread ended: tear down its own threads, and tell its Worker object if it did not. */
+  _threadGone(entry, code, error) {
+    const proc = this._workers.get(entry.pid);
+    if (!proc || proc.threads.get(entry.chan) !== entry) return;
+    proc.threads.delete(entry.chan);
+    entry.owner.children?.delete(entry);
+    entry.worker.terminate();
+    this._kernel.threadExited(entry.pid, entry.chan);
+    for (const c of [...entry.children]) this._threadGone(c, 1);
+    if (code !== undefined) entry.owner.worker.postMessage({ t: 'thread', tid: entry.chan, ev: 'exit', code, error });
+  }
+
+  _onWorkerMessage(entry, d) {
+    const pid = entry.pid;
     switch (d.t) {
       case 'sys': {
-        const r = this._kernel.syscall(pid, d.req);
-        if (r !== undefined) this._respond(pid, r);
+        const r = this._kernel.syscall(pid, entry.chan, d.req);
+        if (r !== undefined) this._respond(entry, r);
         break;
       }
-      case 'more': {
-        const e = this._workers.get(pid);
-        if (e?.pending) this._writeChunk(e);
+      case 'more':
+        if (entry.pending) this._writeChunk(entry);
         break;
-      }
       case 'msg':
-        this._kernel.message(pid, d.req);
+        this._kernel.message(pid, entry.chan, d.req);
+        break;
+      case 'spawnThread':
+        this._spawnThread(entry, d);
+        break;
+      case 'terminateThread': {
+        const t = this._workers.get(pid)?.threads.get(d.tid);
+        if (t && t.owner === entry) this._threadGone(t, 1);
+        break;
+      }
+      case 'threadExit':
+        // The thread reports its exit over its port too (ordered after its messages) unless it closed
+        // parentPort; give in-flight messages a moment to arrive before the host's notice.
+        setTimeout(() => this._threadGone(entry, d.code), 20);
         break;
       case 'crash':
-        this._kernel.message(pid, encodeMsg('write', { fd: 2 }, enc.encode(d.message + '\n')));
+        if (entry.chan) {
+          this._threadGone(entry, 1, { name: 'Error', message: d.message });
+          break;
+        }
+        this._kernel.message(pid, 0, encodeMsg('write', { fd: 2 }, enc.encode(d.message + '\n')));
         this._kernel.workerDied(pid, 1);
         break;
     }
   }
 
-  _respond(pid, bytes) {
-    const e = this._workers.get(pid);
-    if (!e) return;
+  _respond(e, bytes) {
     e.pending = { bytes, off: 0 };
     this._writeChunk(e);
   }
@@ -339,9 +397,20 @@ export class WebContainer {
         if (data.type === 'open') {
           this._ports.add(data.port);
           this._emit('port', data.port, 'open', url);
-          this._emit('server-ready', data.port, url);
+          // Servers may probe a port by opening and closing it (Vite 8 checks every host this way
+          // before listening): announce server-ready once the port has stayed open briefly.
+          clearTimeout(this._readyTimers.get(data.port));
+          this._readyTimers.set(
+            data.port,
+            setTimeout(() => {
+              this._readyTimers.delete(data.port);
+              if (this._ports.has(data.port)) this._emit('server-ready', data.port, url);
+            }, SERVER_READY_DELAY),
+          );
         } else {
           this._ports.delete(data.port);
+          clearTimeout(this._readyTimers.get(data.port));
+          this._readyTimers.delete(data.port);
           this._emit('port', data.port, 'close', url);
         }
         break;
@@ -535,7 +604,10 @@ export class WebContainer {
   teardown() {
     if (this._tornDown) throw new Error('WebContainer already torn down');
     this._tornDown = true;
-    for (const [, w] of this._workers) w.worker.terminate();
+    for (const [, w] of this._workers) {
+      for (const t of w.threads.values()) t.worker.terminate();
+      w.worker.terminate();
+    }
     this._workers.clear();
     navigator.serviceWorker.removeEventListener('message', this._onSwMessage);
     for (const [, w] of this._exitWaiters) w(-1);

@@ -31,6 +31,8 @@ use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 pub type Pid = u32;
+/// A thread of a worker process: 0 = its main thread, otherwise a `worker_threads` thread id.
+pub type Chan = u32;
 pub type Env = BTreeMap<String, String>;
 pub type NativeMain = fn(Ctx) -> LocalBoxFuture<'static, i32>;
 
@@ -108,6 +110,8 @@ pub struct Process {
     pub api_stdin: Option<Rc<OpenFile>>,
     /// Parent of an IPC channel (`child_process.fork` / `stdio: [..., "ipc"]`), while connected.
     pub ipc_parent: Option<Pid>,
+    /// Thread of the parent that spawned this process (receives its child_process events).
+    pub parent_chan: Chan,
     pub started: f64,
 }
 
@@ -198,7 +202,7 @@ pub struct Config {
 
 pub struct Watcher {
     pub id: u32,
-    pub owner: Option<Pid>,
+    pub owner: Option<(Pid, Chan)>,
     pub path: String,
     pub recursive: bool,
     pub is_dir: bool,
@@ -211,6 +215,9 @@ pub struct KernelInner {
     pub procs: RefCell<BTreeMap<Pid, Process>>,
     zombies: RefCell<HashMap<Pid, Rc<ExitCell>>>,
     next_pid: Cell<Pid>,
+    /// Syscall channel (thread) of the syscall being handled: 0 = a process' main thread,
+    /// otherwise a `worker_threads` thread id. Deferred results are delivered to it.
+    pub(crate) cur_chan: Cell<u32>,
     pub config: RefCell<Config>,
     pub net: RefCell<net::Net>,
     watchers: RefCell<Vec<Watcher>>,
@@ -255,6 +262,7 @@ impl Kernel {
             procs: RefCell::new(BTreeMap::new()),
             zombies: RefCell::new(HashMap::new()),
             next_pid: Cell::new(100),
+            cur_chan: Cell::new(0),
             config: RefCell::new(Config {
                 workdir: workdir.clone(),
                 home: workdir.clone(),
@@ -553,6 +561,7 @@ impl Kernel {
             api_stdin: None,
             // Node signals an IPC channel to the child with NODE_CHANNEL_FD.
             ipc_parent: if env.contains_key("NODE_CHANNEL_FD") { Some(opts.ppid) } else { None },
+            parent_chan: 0,
             started: self.0.host.now(),
         };
         self.0.procs.borrow_mut().insert(pid, proc);
@@ -640,12 +649,7 @@ impl Kernel {
             }
         }
         // Release network resources & watchers.
-        let closed_ports = self.0.net.borrow_mut().release_pid(pid);
-        for port in closed_ports {
-            self.0.host.event("port", json!({ "port": port, "type": "close" }));
-        }
-        self.net_close_all(pid);
-        self.0.watchers.borrow_mut().retain(|w| w.owner != Some(pid));
+        self.release_owned(pid, None);
         // Reparent orphans to init (pid 1, i.e. nobody).
         for p in self.0.procs.borrow_mut().values_mut() {
             if p.ppid == pid {
@@ -665,7 +669,7 @@ impl Kernel {
             })
             .collect();
         for c in ipc_children {
-            self.0.host.post(c, json!({ "t": "ipcDisconnect" }), None);
+            self.0.host.post(c, 0, json!({ "t": "ipcDisconnect" }), None);
         }
         let exit = proc.exit.clone();
         {
@@ -751,7 +755,7 @@ impl Kernel {
             }
         };
         match act {
-            Act::Post => self.0.host.post(pid, json!({ "t": "signal", "signal": sig }), None),
+            Act::Post => self.0.host.post(pid, 0, json!({ "t": "signal", "signal": sig }), None),
             Act::Kill => self.exit(pid, 128 + Self::signal_number(sig), Some(sig.to_string())),
             Act::Ignore => {}
         }
@@ -839,7 +843,7 @@ impl Kernel {
             .map(|p| p.pid)
             .collect();
         for pid in pids {
-            self.0.host.post(pid, json!({ "t": "resize", "columns": cols, "rows": rows }), None);
+            self.0.host.post(pid, 0, json!({ "t": "resize", "columns": cols, "rows": rows }), None);
             let _ = self.signal(pid, "SIGWINCH");
         }
     }
@@ -914,6 +918,31 @@ impl Kernel {
         }
     }
 
+    /// Release the listeners, sockets and fs watchers of `pid` (of its thread `chan` only, if given).
+    fn release_owned(&self, pid: Pid, chan: Option<Chan>) {
+        let (closed_ports, _) = self.0.net.borrow_mut().release(pid, chan);
+        for port in closed_ports {
+            self.0.host.event("port", json!({ "port": port, "type": "close" }));
+        }
+        self.net_close_all(pid, chan);
+        self.0
+            .watchers
+            .borrow_mut()
+            .retain(|w| !matches!(w.owner, Some((p, c)) if p == pid && chan.is_none_or(|x| x == c)));
+    }
+
+    /// A worker_threads thread of `pid` ended (the process lives on).
+    pub fn thread_exited(&self, pid: Pid, chan: Chan) {
+        if chan != 0 {
+            self.release_owned(pid, Some(chan));
+        }
+    }
+
+    /// The thread of `pid`'s parent that receives its child_process events.
+    pub(crate) fn parent_chan(&self, pid: Pid) -> Chan {
+        self.0.procs.borrow().get(&pid).map(|p| p.parent_chan).unwrap_or(0)
+    }
+
     // -----------------------------------------------------------------------
     // fs.watch
     // -----------------------------------------------------------------------
@@ -922,6 +951,7 @@ impl Kernel {
         let real = self.vfs().realpath(p)?;
         let is_dir = self.vfs().is_dir(&real);
         let id = self.next_id();
+        let owner = owner.map(|pid| (pid, self.0.cur_chan.get()));
         self.0.watchers.borrow_mut().push(Watcher { id, owner, path: real, recursive, is_dir });
         self.0.vfs.borrow_mut().track_changes = true;
         Ok(id)
@@ -946,7 +976,9 @@ impl Kernel {
             std::mem::take(&mut vfs.changes)
         };
         let mut seen = HashSet::new();
-        let mut deliveries: Vec<(Option<Pid>, u32, &'static str, String)> = Vec::new();
+        // (owner thread, watcher id, event, filename)
+        type Delivery = (Option<(Pid, Chan)>, u32, &'static str, String);
+        let mut deliveries: Vec<Delivery> = Vec::new();
         {
             let watchers = self.0.watchers.borrow();
             for (p, kind) in &changes {
@@ -972,8 +1004,8 @@ impl Kernel {
         }
         for (owner, id, ev, rel) in deliveries {
             match owner {
-                Some(pid) => {
-                    self.0.host.post(pid, json!({ "t": "watch", "id": id, "event": ev, "filename": rel }), None)
+                Some((pid, chan)) => {
+                    self.0.host.post(pid, chan, json!({ "t": "watch", "id": id, "event": ev, "filename": rel }), None)
                 }
                 None => self.0.host.event("watch", json!({ "id": id, "event": ev, "filename": rel })),
             }

@@ -11,6 +11,14 @@ function toBytes(chunk, encoding) {
   return Buffer.from(String(chunk));
 }
 
+// Worker threads started with `stdout: true` / `stderr: true` send that output to their Worker object
+// instead of the process' fds (see worker.js); everything else goes to the kernel.
+function writeOut(fd, bytes) {
+  const sink = rt.stdioSink?.[fd];
+  if (sink) sink(bytes);
+  else msg('write', { fd }, bytes);
+}
+
 export class WriteStream extends Writable {
   constructor(fd, isTTY) {
     super({ decodeStrings: false, emitClose: false, autoDestroy: false });
@@ -33,13 +41,13 @@ export class WriteStream extends Writable {
       return super.write(chunk, encoding, cb);
     }
     const bytes = toBytes(chunk, encoding);
-    if (bytes.length) msg('write', { fd: this.fd }, bytes);
+    if (bytes.length) writeOut(this.fd, bytes);
     if (cb) process.nextTick(cb, null);
     return true;
   }
   _write(chunk, encoding, cb) {
     const bytes = toBytes(chunk, encoding);
-    if (bytes.length) msg('write', { fd: this.fd }, bytes);
+    if (bytes.length) writeOut(this.fd, bytes);
     cb();
   }
   getWindowSize() {

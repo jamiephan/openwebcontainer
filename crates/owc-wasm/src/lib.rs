@@ -101,12 +101,12 @@ impl Host for JsHost {
     fn terminate_worker(&self, pid: Pid) {
         self.call(&self.terminate_worker, &[pid.into()]);
     }
-    fn post(&self, pid: Pid, msg: Value, bin: Option<Vec<u8>>) {
+    fn post(&self, pid: Pid, chan: u32, msg: Value, bin: Option<Vec<u8>>) {
         let b = bin.map(|b| bytes(&b)).unwrap_or(JsValue::UNDEFINED);
-        self.call(&self.post, &[pid.into(), JsValue::from_str(&msg.to_string()), b]);
+        self.call(&self.post, &[pid.into(), chan.into(), JsValue::from_str(&msg.to_string()), b]);
     }
-    fn complete_syscall(&self, pid: Pid, resp: Vec<u8>) {
-        self.call(&self.complete_syscall, &[pid.into(), bytes(&resp)]);
+    fn complete_syscall(&self, pid: Pid, chan: u32, resp: Vec<u8>) {
+        self.call(&self.complete_syscall, &[pid.into(), chan.into(), bytes(&resp)]);
     }
     fn output(&self, sink: u32, data: &[u8]) {
         self.call(&self.output, &[sink.into(), bytes(data)]);
@@ -247,14 +247,21 @@ impl OwcKernel {
         self.k.signal_tree(pid, &signal).is_ok()
     }
 
-    /// Synchronous syscall from a worker. Returns the response, or undefined if deferred.
-    pub fn syscall(&self, pid: u32, req: &[u8]) -> Option<Vec<u8>> {
-        self.k.syscall(pid, req)
+    /// Synchronous syscall from a worker (`chan` 0 = main thread, otherwise a worker_threads
+    /// thread id). Returns the response, or undefined if deferred.
+    pub fn syscall(&self, pid: u32, chan: u32, req: &[u8]) -> Option<Vec<u8>> {
+        self.k.syscall_on(pid, chan, req)
     }
 
-    /// Asynchronous message from a worker.
-    pub fn message(&self, pid: u32, req: &[u8]) {
-        self.k.message(pid, req);
+    /// Asynchronous message from thread `chan` of a worker (0 = main thread).
+    pub fn message(&self, pid: u32, chan: u32, req: &[u8]) {
+        self.k.message_on(pid, chan, req);
+    }
+
+    /// A worker_threads thread of `pid` ended: drop the servers, sockets and watchers it owned.
+    #[wasm_bindgen(js_name = threadExited)]
+    pub fn thread_exited(&self, pid: u32, chan: u32) {
+        self.k.thread_exited(pid, chan);
     }
 
     /// The worker for `pid` died unexpectedly (error event / crash).

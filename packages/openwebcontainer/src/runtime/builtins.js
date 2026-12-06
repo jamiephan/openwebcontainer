@@ -29,7 +29,9 @@ import { StringDecoder } from 'string_decoder';
 import timers from './timers.js';
 import process from './process-core.js';
 import nodeTest from '../node/test.js';
-import { tty, vm, worker_threads, perf_hooks, v8, inspector, cluster, dgram, http2, trace_events, wasi, domain, Console } from '../node/misc.js';
+import { tty, vm, perf_hooks, v8, inspector, cluster, dgram, http2, trace_events, domain, Console } from '../node/misc.js';
+import worker_threads from '../node/worker_threads.js';
+import wasi from '../node/wasi.js';
 
 const lazy = {
   module: () => globalThis.__owc_Module,

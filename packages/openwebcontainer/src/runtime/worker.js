@@ -15,15 +15,21 @@ import util from '../node/util.js';
 import { Console } from '../node/misc.js';
 import http, { externalFetch } from '../node/http.js';
 import { isLocalHost, isHostService } from '../node/net.js';
+import { Readable } from '../node/stream.js';
+import { CTL, initThread, onThreadEvent } from '../node/worker_threads.js';
 
 const nativeAddEventListener = globalThis.addEventListener.bind(globalThis);
 
 let booted = false;
 const pendingMessages = [];
 
-globalThis.onmessage = (e) => {
+// Host messages arrive through a listener, not `onmessage`: programs running in worker_threads
+// (emnapi, for one) assign globalThis.onmessage for their own use.
+nativeAddEventListener('message', (e) => {
   const d = e.data;
-  if (d.t === 'init') {
+  if (d.t === 'thread') {
+    onThreadEvent(d);
+  } else if (d.t === 'init') {
     boot(d).catch((err) => {
       try {
         process._fatal(err);
@@ -35,10 +41,10 @@ globalThis.onmessage = (e) => {
     if (!booted) pendingMessages.push(d);
     else dispatch(d.msg, d.bin);
   }
-};
+});
 
 function hideWorkerGlobals() {
-  const hide = ['importScripts', 'WorkerGlobalScope', 'DedicatedWorkerGlobalScope', 'WorkerNavigator', 'WorkerLocation', 'self', 'location', 'postMessage', 'onmessageerror', 'close', 'name'];
+  const hide = ['importScripts', 'WorkerGlobalScope', 'DedicatedWorkerGlobalScope', 'WorkerNavigator', 'WorkerLocation', 'self', 'location', 'postMessage', 'onmessage', 'onmessageerror', 'close', 'name'];
   for (const k of hide) {
     try {
       Object.defineProperty(globalThis, k, { value: undefined, writable: true, configurable: true, enumerable: false });
@@ -389,16 +395,96 @@ function startRepl() {
   rl.prompt();
 }
 
+/**
+ * worker_threads thread: shares the process' kernel state, but has its own env copy, argv, stdio
+ * routing and lifecycle (process.exit() ends only the thread, errors go to the parent's Worker).
+ */
+function setupThread(d) {
+  const { tid, port, opts } = d.thread;
+  const ctl = (ev, extra) => {
+    try {
+      port.postMessage({ [CTL]: opts.token, ev, ...extra });
+    } catch {
+      if (extra && extra.error) port.postMessage({ [CTL]: opts.token, ev, error: { name: extra.error?.name, message: String(extra.error?.message ?? extra.error), stack: extra.error?.stack } });
+    }
+  };
+  rt.thread = {
+    tid,
+    port,
+    workerData: opts.workerData,
+    resourceLimits: opts.resourceLimits,
+    ctl,
+    exit(code) {
+      ctl('exit', { code });
+      post({ t: 'threadExit', code });
+      for (;;) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+    },
+    fail(err) {
+      ctl('error', { error: err });
+      rt.thread.exit(1);
+    },
+  };
+  initThread(opts);
+  const sinks = {};
+  if (opts.stdout) sinks[1] = (bytes) => ctl('stdout', { chunk: bytes });
+  if (opts.stderr) sinks[2] = (bytes) => ctl('stderr', { chunk: bytes });
+  rt.stdioSink = sinks;
+  // Threads never read the process' stdin: it is empty, or fed by the parent's worker.stdin.
+  const stdin = new Readable({ read() {} });
+  if (opts.stdinPort) {
+    opts.stdinPort.onmessage = (e) => (e.data.end ? stdin.push(null) : stdin.push(Buffer.from(e.data.chunk)));
+    opts.stdinPort.unref();
+  } else stdin.push(null);
+  rt.thread.stdin = stdin;
+  return { ...d.init, env: opts.env, cwd: opts.cwd, isTTY: [false, false, false], builtinsRegistered: true };
+}
+
+async function runThread(d) {
+  const { opts } = d.thread;
+  rt.thread.ctl('online');
+  const execPath = '/usr/local/bin/node';
+  if (opts.spec.eval !== undefined) {
+    setArgv([execPath, '[worker eval]', ...opts.argv], opts.execArgv);
+    evalCjs(opts.spec.eval, '[worker eval]');
+  } else if (opts.spec.url) {
+    const url = opts.spec.url;
+    const comma = url.indexOf(',');
+    const meta = url.slice(5, comma);
+    const body = url.slice(comma + 1);
+    const code = /;base64$/.test(meta) ? new TextDecoder().decode(Uint8Array.from(atob(body), (c) => c.charCodeAt(0))) : decodeURIComponent(body);
+    const tmp = `/tmp/[worker-${process.pid}-${d.thread.tid}].mjs`;
+    sys('writeFile', { path: tmp, flag: 'w' }, new TextEncoder().encode(code));
+    setArgv([execPath, ...opts.argv], opts.execArgv);
+    await runMainEsm(tmp);
+  } else {
+    let main;
+    try {
+      main = resolveMain(opts.spec.file);
+    } catch {
+      const e = new Error(`Cannot find module '${opts.spec.file}'`);
+      e.code = 'MODULE_NOT_FOUND';
+      e.requireStack = [];
+      throw e;
+    }
+    setArgv([execPath, main.path, ...opts.argv], opts.execArgv);
+    if (main.format === 'module') await runMainEsm(main.path);
+    else runMainCjs(main.path);
+  }
+  scheduleExitCheck();
+}
+
 async function boot(d) {
   installAsyncContext();
   initSync({ module: d.wasm });
   rt.wasm = wasm;
-  rt.init = d.init;
   rt.config = d.config;
+  const init = d.thread ? setupThread(d) : d.init;
+  rt.init = init;
   setupChannel(d.sab);
-  configureProcess(d.init);
-  installIpc(process);
-  setupStdio(d.init);
+  configureProcess(init);
+  if (!d.thread) installIpc(process);
+  setupStdio(init);
+  if (d.thread) Object.defineProperty(process, 'stdin', { configurable: true, enumerable: true, get: () => rt.thread.stdin });
   installGlobals();
   installErrorHandlers();
   installEsmBridge();
@@ -406,7 +492,7 @@ async function boot(d) {
   booted = true;
   for (const m of pendingMessages.splice(0)) dispatch(m.msg, m.bin);
 
-  if (!d.init.builtinsRegistered) {
+  if (!init.builtinsRegistered) {
     try {
       sys('registerBuiltins', { exports: builtinExportNames() });
     } catch {}
@@ -418,6 +504,8 @@ async function boot(d) {
     if (rt.refs <= 0) process.exit();
     else scheduleExitCheck();
   };
+
+  if (d.thread) return runThread(d);
 
   const opts = parseArgv(d.init.argv);
   // NODE_OPTIONS: applied before the command line's own flags, and not part of process.execArgv.

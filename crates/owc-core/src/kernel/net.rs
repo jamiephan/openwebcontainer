@@ -6,14 +6,15 @@
 //! delivered to its peer. Real HTTP/1.1 bytes flow over these sockets, so Node's `http`,
 //! `net` and things like WebSocket upgrades all work the same way they do on a real OS.
 
-use super::{Kernel, Pid};
+use super::{Chan, Kernel, Pid};
 use crate::errno::{Errno, SysResult};
 use serde_json::json;
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Owner {
-    Worker(Pid),
+    /// A worker process' thread (`Chan` 0 = main thread, otherwise a worker_threads thread).
+    Worker(Pid, Chan),
     /// Kernel-side HTTP client serving preview request `req`.
     Bridge(u32),
     /// Kernel-native client (e.g. `curl` builtin), buffered in `Net::natives`.
@@ -36,9 +37,10 @@ struct SockEnd {
 
 #[derive(Default)]
 pub struct Net {
-    pub listeners: HashMap<u16, Pid>,
+    /// TCP listeners: port -> listening (process, thread).
+    pub listeners: HashMap<u16, (Pid, Chan)>,
     /// Unix domain socket listeners, keyed by absolute socket path.
-    pub unix: HashMap<String, Pid>,
+    pub unix: HashMap<String, (Pid, Chan)>,
     socks: HashMap<u32, SockEnd>,
     bridges: HashMap<u32, Bridge>,
     natives: HashMap<u32, NativeSock>,
@@ -62,14 +64,19 @@ impl Net {
             }
         }
     }
-    /// Remove all listeners of `pid`, returning the freed ports.
-    pub fn release_pid(&mut self, pid: Pid) -> Vec<u16> {
-        self.unix.retain(|_, p| *p != pid);
-        let ports: Vec<u16> = self.listeners.iter().filter(|(_, p)| **p == pid).map(|(port, _)| *port).collect();
+    /// Remove all listeners of `pid` (of its thread `chan` only, if given), returning the freed
+    /// ports and unix socket paths.
+    pub fn release(&mut self, pid: Pid, chan: Option<Chan>) -> (Vec<u16>, Vec<String>) {
+        let mine = |o: &(Pid, Chan)| o.0 == pid && chan.is_none_or(|c| o.1 == c);
+        let paths: Vec<String> = self.unix.iter().filter(|(_, o)| mine(o)).map(|(p, _)| p.clone()).collect();
+        for p in &paths {
+            self.unix.remove(p);
+        }
+        let ports: Vec<u16> = self.listeners.iter().filter(|(_, o)| mine(o)).map(|(port, _)| *port).collect();
         for p in &ports {
             self.listeners.remove(p);
         }
-        ports
+        (ports, paths)
     }
 }
 
@@ -295,13 +302,10 @@ impl Kernel {
         let port = {
             let mut net = self.0.net.borrow_mut();
             let port = if port == 0 { net.ephemeral() } else { port };
-            if let Some(owner) = net.listeners.get(&port) {
-                if *owner != pid {
-                    return Err(Errno::EADDRINUSE);
-                }
+            if net.listeners.contains_key(&port) {
                 return Err(Errno::EADDRINUSE);
             }
-            net.listeners.insert(port, pid);
+            net.listeners.insert(port, (pid, self.0.cur_chan.get()));
             port
         };
         self.0.host.event("port", json!({ "port": port, "type": "open", "pid": pid }));
@@ -311,7 +315,7 @@ impl Kernel {
     pub fn net_unlisten(&self, pid: Pid, port: u16) {
         let removed = {
             let mut net = self.0.net.borrow_mut();
-            if net.listeners.get(&port) == Some(&pid) {
+            if net.listeners.get(&port).is_some_and(|o| o.0 == pid) {
                 net.listeners.remove(&port);
                 true
             } else {
@@ -334,13 +338,13 @@ impl Kernel {
     }
 
     /// Create a connected socket pair and announce the accepting side to `listener`.
-    fn net_pair(&self, owner: Owner, listener: Pid, mut conn: serde_json::Value) -> u32 {
+    fn net_pair(&self, owner: Owner, listener: (Pid, Chan), mut conn: serde_json::Value) -> u32 {
         let (a, b, remote_port) = {
             let mut net = self.0.net.borrow_mut();
             let a = net.alloc_sock();
             let b = net.alloc_sock();
             net.socks.insert(a, SockEnd { owner, peer: b });
-            net.socks.insert(b, SockEnd { owner: Owner::Worker(listener), peer: a });
+            net.socks.insert(b, SockEnd { owner: Owner::Worker(listener.0, listener.1), peer: a });
             let rp = net.ephemeral();
             (a, b, rp)
         };
@@ -350,7 +354,7 @@ impl Kernel {
             o.insert("remotePort".into(), json!(remote_port));
             o.insert("peer".into(), json!(a));
         }
-        self.0.host.post(listener, conn, None);
+        self.0.host.post(listener.0, listener.1, conn, None);
         a
     }
 
@@ -371,14 +375,14 @@ impl Kernel {
             )
         });
         created?;
-        self.0.net.borrow_mut().unix.insert(path.to_string(), pid);
+        self.0.net.borrow_mut().unix.insert(path.to_string(), (pid, self.0.cur_chan.get()));
         Ok(())
     }
 
     pub fn net_unlisten_unix(&self, pid: Pid, path: &str) {
         let removed = {
             let mut net = self.0.net.borrow_mut();
-            if net.unix.get(path) == Some(&pid) {
+            if net.unix.get(path).is_some_and(|o| o.0 == pid) {
                 net.unix.remove(path);
                 true
             } else {
@@ -406,10 +410,10 @@ impl Kernel {
             None => return,
         };
         match owner {
-            Owner::Worker(pid) => match what {
-                Delivery::Data(d) => self.0.host.post(pid, json!({ "t": "sockData", "id": to }), Some(d)),
-                Delivery::End => self.0.host.post(pid, json!({ "t": "sockEnd", "id": to }), None),
-                Delivery::Close => self.0.host.post(pid, json!({ "t": "sockClose", "id": to }), None),
+            Owner::Worker(pid, chan) => match what {
+                Delivery::Data(d) => self.0.host.post(pid, chan, json!({ "t": "sockData", "id": to }), Some(d)),
+                Delivery::End => self.0.host.post(pid, chan, json!({ "t": "sockEnd", "id": to }), None),
+                Delivery::Close => self.0.host.post(pid, chan, json!({ "t": "sockClose", "id": to }), None),
             },
             Owner::Bridge(_) => self.bridge_input(to, what),
             Owner::Raw => match what {
@@ -461,14 +465,15 @@ impl Kernel {
         }
     }
 
-    pub(crate) fn net_close_all(&self, pid: Pid) {
+    /// Close the sockets of `pid` (of its thread `chan` only, if given).
+    pub(crate) fn net_close_all(&self, pid: Pid, chan: Option<Chan>) {
         let ids: Vec<u32> = self
             .0
             .net
             .borrow()
             .socks
             .iter()
-            .filter(|(_, s)| s.owner == Owner::Worker(pid))
+            .filter(|(_, s)| matches!(s.owner, Owner::Worker(p, c) if p == pid && chan.is_none_or(|x| x == c)))
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
