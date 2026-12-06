@@ -1,7 +1,7 @@
 # OpenWebContainer architecture
 
 ```
- host page (main thread)                                   process workers (one per Node process)
+ host page (main thread)                       process workers (one per Node process + one per thread)
 ┌───────────────────────────────────────────────┐        ┌──────────────────────────────────────┐
 │ openwebcontainer.js  (public API)              │        │ owc-runtime.js (module worker)        │
 │  WebContainer.boot/spawn/mount/fs/on/export    │        │  rt.js       sync syscalls (Atomics)  │
@@ -63,7 +63,9 @@ loop. `^C` on a TTY signals the foreground process group (the shell sets `fg_pgi
 ## Syscall protocol
 
 Frame: `u32 LE json_len | JSON | binary`. Worker side: write request, `postMessage({t:'sys'})`,
-`Atomics.wait` on `ctrl[0]`. Kernel side: `OwcKernel.syscall()` returns the response immediately
+`Atomics.wait` on `ctrl[0]`. Each thread of a process (its main thread and every `worker_threads`
+thread) has its own shared buffer — a syscall *channel* (`chan` 0 = main thread, otherwise the
+thread id). Kernel side: `OwcKernel.syscall()` returns the response immediately
 (`Some`) or defers it (`None`, later `Host::complete_syscall`). Responses larger than the 4 MiB
 shared buffer are streamed in chunks (`{t:'more'}` handshake).
 
@@ -78,6 +80,11 @@ Asynchronous messages (fire-and-forget): `write`, `stdinStart/stdinStop`, `readA
 `childWrite/childEnd`, `sockWrite/sockEnd/sockClose`, `exit`, `event`. Kernel → worker messages:
 `stdin`, `stdinEnd`, `signal`, `resize`, `childData/childEnd/childExit`, `conn`, `sockData/sockEnd/
 sockClose`, `watch`, `readResult`.
+
+Deferred results, and every kernel → worker message, go to the channel that asked for them:
+the kernel records the current channel when a server starts listening, a socket connects, a
+child is spawned or a watcher is added, so a server running in a worker thread (Nitro's dev
+server, for one) receives its own connections.
 
 Deferred syscalls are what make `execSync`/`spawnSync` work: the parent worker stays blocked in
 `Atomics.wait` while the kernel (main thread) keeps running the child to completion.
@@ -139,6 +146,32 @@ propagate a store (frameworks' server code is CommonJS or webpack output, which 
   Node (the child stays alive while it listens).
 * `WebContainerProcess.kill()` signals the process's whole process group.
 
+## Worker threads and WASI
+
+* **`worker_threads`** (`node/worker_threads.js`): `new Worker()` asks the host page to start a
+  new Web Worker running the same runtime. It is created by the page rather than nested inside
+  the process' worker, so it boots even while its parent is blocked in `Atomics.wait` — which is
+  how emnapi/napi-rs spawn threads synchronously. A thread shares its process' kernel state (pid,
+  fds, cwd) through a syscall channel of its own, and gets its own `process.env` copy, argv,
+  `workerData` and environment data. `postMessage` uses a native `MessageChannel`, so structured
+  cloning, transfer lists, `SharedArrayBuffer`, `WebAssembly.Memory`/`Module` and transferred
+  ports behave natively; native `MessagePort`s get Node's `on/once/off`, `ref/unref` (a port
+  with message listeners, or explicitly ref'd, keeps the loop alive) and `close` events.
+  `process.exit()` and uncaught errors end only the thread ('exit' / 'error' on the `Worker`,
+  ordered after its messages); `terminate()`, `unref()`, `stdout/stderr: true`, `stdin: true`,
+  `eval`, `file:`/`data:` URLs, ES module workers, nested workers and a process-scoped
+  `BroadcastChannel` are supported. `receiveMessageOnPort()` cannot be (native ports only deliver
+  through the event loop), so esbuild's `transformSync` keeps using its child-process path
+  (`ESBUILD_WORKER_THREADS=0`).
+* **`node:wasi`** (`node/wasi.js`): WASI preview1 (`wasi_snapshot_preview1` / `wasi_unstable`)
+  on top of the container fs, like Node's uvwasi: a WASI fd table (stdio, preopens, files backed
+  by kernel fds, directories by path), sandboxing to the preopens (`ENOTCAPABLE`), clocks,
+  `poll_oneoff` sleeps, `random_get`, `proc_exit` with `returnOnExit`. Works with shared memory.
+* **npm**: optional dependencies built for the `wasm32` CPU (napi-rs `*-wasm32-wasi` bindings)
+  are installed, and napi-rs loaders fall back to them when no native binding matches — this is
+  what runs Rolldown (Vite 8), Tailwind CSS 4's oxide and oxc. `lightningcss` (no WASI build) gets
+  `lightningcss-wasm` installed next to it plus a `lightningcss-linux-x64-gnu` alias package.
+
 ## Event-loop liveness
 
 `rt.js` keeps a ref count. Holders: timers (Node `Timeout`/`Immediate` with `ref/unref/refresh`),
@@ -179,7 +212,7 @@ upgrade, 100-continue) — so `net`, `http`, `ws`, Express, Vite all compose nat
 `npm install` (`npm/mod.rs`): read `package.json` (or a matching `package-lock.json` for an exact
 tree), BFS over dependencies with parallel abbreviated-packument fetches, version choice per
 npm (`latest` tag preferred when it satisfies), hoist to root when free else nest, auto-install
-non-optional peers, skip optional native packages (`os`/`cpu`), substitute WASM builds for
+non-optional peers, skip optional native packages (`os`/`cpu`, except `wasm32` ones), substitute WASM builds for
 `rollup`/`esbuild`, download tarballs (10 parallel, retried, cached in memory), verify
 `integrity`, gunzip+untar in Rust directly into the VFS, prune extraneous packages, link
 `.bin`, write lockfile v3. Lifecycle scripts of dependencies are skipped (reported).
@@ -198,11 +231,8 @@ hooks; `npx` runs local bins or installs into `/home/.npm/_npx/<pkg>`.
 ## Known limitations / roadmap
 
 * Native addons (`.node`) and C/C++ build steps cannot run (WASM substitutes only).
-* **`worker_threads.Worker` and `node:wasi`** are the main missing pieces. They are required by
-  Rolldown's WebAssembly build (Vite 8, Nuxt 4, SvelteKit 3, Astro 6+) and other napi-rs WASI
-  packages (e.g. oxc-parser); the templates therefore use Vite 7 / SvelteKit 2 / Astro 5. Until
-  worker_threads exists, `ESBUILD_WORKER_THREADS=0` makes esbuild's `transformSync` use its
-  child-process path.
+* `worker_threads.receiveMessageOnPort()` always returns `undefined` (see above); libraries that
+  need synchronous replies from a worker (synckit) fail.
 * `cluster`, `dgram`, an HTTP/2 transport (the `http2` module surface exists), crypto ciphers/signatures are not
   implemented yet (clear `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` errors).
 * The filesystem is in memory; persist via `export()`/`mount()` snapshots.

@@ -88,10 +88,18 @@ impl Kernel {
         self.0.procs.borrow().get(&pid).map(|p| p.env.clone()).unwrap_or_default()
     }
 
-    /// Handle a synchronous syscall from worker `pid`.
+    /// Handle a synchronous syscall from the main thread of worker `pid`.
     pub fn syscall(&self, pid: Pid, buf: &[u8]) -> Option<Vec<u8>> {
+        self.syscall_on(pid, 0, buf)
+    }
+
+    /// Handle a synchronous syscall from thread `chan` of worker `pid` (0 = main thread). Threads
+    /// share the process' state (fds, cwd, env); only deferred results are routed per channel.
+    pub fn syscall_on(&self, pid: Pid, chan: u32, buf: &[u8]) -> Option<Vec<u8>> {
         let Some(req) = decode(buf) else { return Some(err_msg("EINVAL", "malformed syscall")) };
+        self.0.cur_chan.set(chan);
         let r = self.syscall_inner(pid, &req);
+        self.0.cur_chan.set(0);
         self.flush_watch();
         r
     }
@@ -145,8 +153,13 @@ impl Kernel {
             }
             "readdir" => {
                 let path = p("path");
-                let entries = fs_try!(self.vfs().readdir(&path), path);
-                ok(json!(entries.into_iter().map(|(n, t)| json!([n, t.as_u8()])).collect::<Vec<_>>()))
+                let entries = fs_try!(self.vfs().readdir_ino(&path), path);
+                // `ino: true` (used by node:wasi) adds inode numbers: [name, type, ino]
+                if b(a, "ino") {
+                    ok(json!(entries.into_iter().map(|(n, t, i)| json!([n, t.as_u8(), i])).collect::<Vec<_>>()))
+                } else {
+                    ok(json!(entries.into_iter().map(|(n, t, _)| json!([n, t.as_u8()])).collect::<Vec<_>>()))
+                }
             }
             "mkdir" => {
                 let path = p("path");
@@ -285,10 +298,10 @@ impl Kernel {
                     OpenFile::Null => ok_bin(Value::Null, &[]),
                     _ => {
                         // Blocking read from a pipe/tty: defer.
-                        let k = self.clone();
+                        let (k, chan) = (self.clone(), self.0.cur_chan.get());
                         self.spawn_task(async move {
                             let data = k.read_fd(f, len).await.unwrap_or_default();
-                            k.0.host.complete_syscall(pid, ok_bin(Value::Null, &data));
+                            k.0.host.complete_syscall(pid, chan, ok_bin(Value::Null, &data));
                         });
                         return None;
                     }
@@ -462,10 +475,10 @@ impl Kernel {
             "ps" => ok(json!(self.list_processes())),
             "sleep" => {
                 let ms = n(a, "ms").unwrap_or(0.0);
-                let k = self.clone();
+                let (k, chan) = (self.clone(), self.0.cur_chan.get());
                 self.spawn_task(async move {
                     k.0.host.sleep(ms).await;
-                    k.0.host.complete_syscall(pid, ok(Value::Null));
+                    k.0.host.complete_syscall(pid, chan, ok(Value::Null));
                 });
                 return None;
             }
@@ -485,10 +498,12 @@ impl Kernel {
                 self.net_unlisten(pid, n(a, "port").unwrap_or(0.0) as u16);
                 ok(Value::Null)
             }
-            "connect" => match self.net_connect(Owner::Worker(pid), n(a, "port").unwrap_or(0.0) as u16) {
-                Ok(id) => ok(json!(id)),
-                Err(e) => err(e, "connect", None),
-            },
+            "connect" => {
+                match self.net_connect(Owner::Worker(pid, self.0.cur_chan.get()), n(a, "port").unwrap_or(0.0) as u16) {
+                    Ok(id) => ok(json!(id)),
+                    Err(e) => err(e, "connect", None),
+                }
+            }
             "listenUnix" => {
                 let path = p("path");
                 match self.net_listen_unix(pid, &path) {
@@ -502,7 +517,7 @@ impl Kernel {
             }
             "connectUnix" => {
                 let path = p("path");
-                match self.net_connect_unix(Owner::Worker(pid), &path) {
+                match self.net_connect_unix(Owner::Worker(pid, self.0.cur_chan.get()), &path) {
                     Ok(id) => ok(json!(id)),
                     Err(e) => err(e, "connect", Some(&path)),
                 }
@@ -516,8 +531,19 @@ impl Kernel {
         Some(resp)
     }
 
-    /// Handle an asynchronous (fire-and-forget) message from worker `pid`.
+    /// Handle an asynchronous (fire-and-forget) message from the main thread of worker `pid`.
     pub fn message(&self, pid: Pid, buf: &[u8]) {
+        self.message_on(pid, 0, buf)
+    }
+
+    /// Handle an asynchronous message from thread `chan` of worker `pid`.
+    pub fn message_on(&self, pid: Pid, chan: u32, buf: &[u8]) {
+        self.0.cur_chan.set(chan);
+        self.message_inner(pid, chan, buf);
+        self.0.cur_chan.set(0);
+    }
+
+    fn message_inner(&self, pid: Pid, chan: u32, buf: &[u8]) {
         let Some(req) = decode(buf) else { return };
         let a = &req.args;
         match req.op.as_str() {
@@ -543,10 +569,10 @@ impl Kernel {
                         loop {
                             let data = k.read_fd(f.clone(), 65536).await.unwrap_or_default();
                             if data.is_empty() {
-                                k.0.host.post(pid, json!({ "t": "stdinEnd" }), None);
+                                k.0.host.post(pid, 0, json!({ "t": "stdinEnd" }), None);
                                 break;
                             }
-                            k.0.host.post(pid, json!({ "t": "stdin" }), Some(data));
+                            k.0.host.post(pid, 0, json!({ "t": "stdin" }), Some(data));
                         }
                         if let Some(p) = k.0.procs.borrow_mut().get_mut(&pid) {
                             if let ProcKind::Worker { stdin_pump, .. } = &mut p.kind {
@@ -580,14 +606,16 @@ impl Kernel {
                 let len = n(a, "len").unwrap_or(65536.0) as usize;
                 let id = n(a, "id").unwrap_or(0.0);
                 let Some(f) = self.proc_fd(pid, fd) else {
-                    self.0.host.post(pid, json!({ "t": "readResult", "id": id, "error": "EBADF" }), None);
+                    self.0.host.post(pid, chan, json!({ "t": "readResult", "id": id, "error": "EBADF" }), None);
                     return;
                 };
                 let k = self.clone();
                 self.spawn_owned_task(pid, async move {
                     match k.read_fd(f, len).await {
-                        Ok(d) => k.0.host.post(pid, json!({ "t": "readResult", "id": id }), Some(d)),
-                        Err(e) => k.0.host.post(pid, json!({ "t": "readResult", "id": id, "error": e.code() }), None),
+                        Ok(d) => k.0.host.post(pid, chan, json!({ "t": "readResult", "id": id }), Some(d)),
+                        Err(e) => {
+                            k.0.host.post(pid, chan, json!({ "t": "readResult", "id": id, "error": e.code() }), None)
+                        }
                     }
                 });
             }
@@ -610,13 +638,18 @@ impl Kernel {
                 Some(cpid) => {
                     let ok = self.0.procs.borrow().get(&cpid).map(|c| c.ipc_parent == Some(pid)).unwrap_or(false);
                     if ok {
-                        self.0.host.post(cpid, json!({ "t": "ipc" }), Some(req.bin.clone()));
+                        self.0.host.post(cpid, 0, json!({ "t": "ipc" }), Some(req.bin.clone()));
                     }
                 }
                 None => {
                     let parent = self.0.procs.borrow().get(&pid).and_then(|p| p.ipc_parent);
                     if let Some(pp) = parent.filter(|pp| self.is_alive(*pp)) {
-                        self.0.host.post(pp, json!({ "t": "childIpc", "pid": pid }), Some(req.bin.clone()));
+                        self.0.host.post(
+                            pp,
+                            self.parent_chan(pid),
+                            json!({ "t": "childIpc", "pid": pid }),
+                            Some(req.bin.clone()),
+                        );
                     }
                 }
             },
@@ -631,13 +664,18 @@ impl Kernel {
                         .map(|c| c.ipc_parent.take())
                         .is_some();
                     if was {
-                        self.0.host.post(cpid, json!({ "t": "ipcDisconnect" }), None);
+                        self.0.host.post(cpid, 0, json!({ "t": "ipcDisconnect" }), None);
                     }
                 }
                 None => {
                     let parent = self.0.procs.borrow_mut().get_mut(&pid).and_then(|p| p.ipc_parent.take());
                     if let Some(pp) = parent {
-                        self.0.host.post(pp, json!({ "t": "childIpcDisconnect", "pid": pid }), None);
+                        self.0.host.post(
+                            pp,
+                            self.parent_chan(pid),
+                            json!({ "t": "childIpcDisconnect", "pid": pid }),
+                            None,
+                        );
                     }
                 }
             },
@@ -720,7 +758,7 @@ impl Kernel {
             let stderr = mk(2, err_w);
             let cpid =
                 self.spawn(SpawnOpts { argv, cwd, env, stdin, stdout, stderr, ppid: parent, pgid: Some(parent_pgid) })?;
-            let k = self.clone();
+            let (k, chan) = (self.clone(), self.0.cur_chan.get());
             let exit = self.exit_cell(cpid).ok_or(Errno::ESRCH)?;
             let timeout = n(a, "timeout").filter(|t| *t > 0.0);
             if let Some(ms) = timeout {
@@ -750,6 +788,7 @@ impl Kernel {
                 let status = if signal.is_some() { Value::Null } else { json!(code) };
                 k.0.host.complete_syscall(
                     parent,
+                    chan,
                     ok_bin(json!({ "pid": cpid, "status": status, "signal": signal, "stdoutLen": o.len(), "stderrLen": e.len() }), &bin),
                 );
             });
@@ -802,16 +841,21 @@ impl Kernel {
                 p.child_stdin.insert(cpid, w);
             }
         }
+        // Child events go to the thread that spawned it.
+        let chan = self.0.cur_chan.get();
+        if let Some(p) = self.0.procs.borrow_mut().get_mut(&cpid) {
+            p.parent_chan = chan;
+        }
         for (fd, r) in readers {
             let k = self.clone();
             self.spawn_owned_task(parent, async move {
                 loop {
                     let d = r.0.read(1 << 16).await;
                     if d.is_empty() {
-                        k.0.host.post(parent, json!({ "t": "childEnd", "pid": cpid, "fd": fd }), None);
+                        k.0.host.post(parent, chan, json!({ "t": "childEnd", "pid": cpid, "fd": fd }), None);
                         break;
                     }
-                    k.0.host.post(parent, json!({ "t": "childData", "pid": cpid, "fd": fd }), Some(d));
+                    k.0.host.post(parent, chan, json!({ "t": "childData", "pid": cpid, "fd": fd }), Some(d));
                 }
             });
         }
@@ -825,6 +869,7 @@ impl Kernel {
                 }
                 k.0.host.post(
                     parent,
+                    chan,
                     json!({ "t": "childExit", "pid": cpid, "code": if signal.is_some() { Value::Null } else { json!(code) }, "signal": signal }),
                     None,
                 );

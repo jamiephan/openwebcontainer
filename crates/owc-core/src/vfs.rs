@@ -522,6 +522,11 @@ impl Vfs {
     }
 
     pub fn readdir(&self, p: &str) -> SysResult<Vec<(String, FileType)>> {
+        Ok(self.readdir_ino(p)?.into_iter().map(|(name, ft, _)| (name, ft)).collect())
+    }
+
+    /// Like [`Vfs::readdir`], also returning each entry's inode number.
+    pub fn readdir_ino(&self, p: &str) -> SysResult<Vec<(String, FileType, Ino)>> {
         let ino = self.lookup(p, true)?;
         match &self.node(ino)?.kind {
             NodeKind::Dir { entries, .. } => Ok(entries
@@ -532,7 +537,7 @@ impl Vfs {
                         Some(NodeKind::Symlink(_)) => FileType::Symlink,
                         _ => FileType::File,
                     };
-                    (name.clone(), ft)
+                    (name.clone(), ft, *child)
                 })
                 .collect()),
             _ => Err(Errno::ENOTDIR),

@@ -5,8 +5,8 @@
 //   command        — typed into the first terminal after mounting
 //   test           — used by tests/e2e/templates.mjs: { port, expect } where `expect` is text the
 //                    rendered preview must contain
-// Versions are the newest majors that run in OpenWebContainer today (Vite 8 / Rolldown-based stacks
-// such as Nuxt 4 need node:wasi + worker_threads, see docs/ARCHITECTURE.md).
+// Versions are the current majors: Vite 8 (Rolldown) and Tailwind CSS 4 run their WebAssembly
+// builds, which use node:wasi and worker_threads.
 
 const json = (o) => JSON.stringify(o, null, 2) + '\n';
 
@@ -103,10 +103,10 @@ export default function Counter() {
         private: true,
         type: 'module',
         scripts: { dev: 'vite dev', build: 'vite build', preview: 'vite preview' },
-        devDependencies: { '@sveltejs/kit': '^2.70.0', '@sveltejs/adapter-node': '^5.5.0', '@sveltejs/vite-plugin-svelte': '^6.2.0', svelte: '^5.0.0', vite: '^7.3.0' },
+        devDependencies: { '@sveltejs/kit': '^3.5.0', '@sveltejs/adapter-node': '^6.0.0', '@sveltejs/vite-plugin-svelte': '^7.3.0', svelte: '^5.60.0', vite: '^8.4.0' },
       }),
-      'svelte.config.js': "import adapter from '@sveltejs/adapter-node';\n\nexport default { kit: { adapter: adapter() } };\n",
-      'vite.config.js': "import { sveltekit } from '@sveltejs/kit/vite';\nimport { defineConfig } from 'vite';\n\nexport default defineConfig({ plugins: [sveltekit()] });\n",
+      // SvelteKit 3: configuration is passed to the Vite plugin (svelte.config.js is gone)
+      'vite.config.js': "import { sveltekit } from '@sveltejs/kit/vite';\nimport adapter from '@sveltejs/adapter-node';\nimport { defineConfig } from 'vite';\n\nexport default defineConfig({ plugins: [sveltekit({ adapter: adapter() })] });\n",
       'src/app.html': '<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="utf-8" />\n    <meta name="viewport" content="width=device-width, initial-scale=1" />\n    %sveltekit.head%\n  </head>\n  <body>\n    <div style="display: contents">%sveltekit.body%</div>\n  </body>\n</html>\n',
       'src/routes/+page.server.js': 'export function load() {\n  return { time: new Date().toISOString(), node: process.version };\n}\n',
       'src/routes/+page.svelte': `<script>
@@ -136,7 +136,7 @@ export default function Counter() {
     command: 'npm install && npm run dev',
     test: { port: 4321, expect: 'Hello from Astro' },
     files: tree({
-      'package.json': json({ name: 'astro-site', private: true, type: 'module', scripts: { dev: 'astro dev', build: 'astro build' }, dependencies: { astro: '^5.18.0' } }),
+      'package.json': json({ name: 'astro-site', private: true, type: 'module', scripts: { dev: 'astro dev', build: 'astro build' }, dependencies: { astro: '^7.4.0' } }),
       'astro.config.mjs': "import { defineConfig } from 'astro/config';\n\nexport default defineConfig({ devToolbar: { enabled: false } });\n",
       'src/layouts/Layout.astro': `---
 const { title } = Astro.props;
@@ -185,6 +185,47 @@ const { slug } = Astro.params;
     }),
   },
 
+  nuxt: {
+    label: 'Nuxt',
+    group: 'Full-stack',
+    open: 'app/app.vue',
+    command: 'npm install && npm run dev',
+    test: { port: 3000, expect: 'Hello from Nuxt' },
+    files: tree({
+      'package.json': json({
+        name: 'nuxt-app',
+        private: true,
+        type: 'module',
+        scripts: { dev: 'nuxt dev', build: 'nuxt build', preview: 'nuxt preview' },
+        dependencies: { nuxt: '^4.7.0', vue: '^3.5.0', 'vue-router': '^4.6.0' },
+      }),
+      'nuxt.config.ts': 'export default defineNuxtConfig({\n  devtools: { enabled: false },\n  telemetry: false,\n});\n',
+      'app/app.vue': `<script setup>
+// useFetch runs on the server during SSR (Nitro, in a worker thread) and hydrates on the client.
+const { data } = await useFetch('/api/hello');
+const count = ref(0);
+</script>
+
+<template>
+  <main>
+    <h1>Hello from Nuxt</h1>
+    <p>{{ data?.message }}</p>
+    <button @click="count++">count is {{ count }}</button>
+    <p>Edit <code>app/app.vue</code> or <code>server/api/hello.ts</code> and save.</p>
+  </main>
+</template>
+
+<style>
+main { font-family: system-ui, sans-serif; text-align: center; padding: 4rem 1rem; }
+h1 { color: #00dc82; }
+button { font: inherit; padding: 0.5em 1.2em; border-radius: 8px; border: 1px solid #ccc; background: #fff; cursor: pointer; }
+code { background: #eef1f4; padding: 2px 6px; border-radius: 4px; }
+</style>
+`,
+      'server/api/hello.ts': "export default defineEventHandler(() => ({\n  message: `Rendered by Nitro on Node ${process.version} at ${new Date().toISOString()}`,\n}));\n",
+    }),
+  },
+
   // ------------------------------------------------------------------ frontend (Vite)
   react: {
     label: 'React',
@@ -199,7 +240,7 @@ const { slug } = Astro.params;
         type: 'module',
         scripts: { dev: 'vite', build: 'vite build', preview: 'vite preview' },
         dependencies: { react: '^19.2.0', 'react-dom': '^19.2.0' },
-        devDependencies: { vite: '^7.3.0', '@vitejs/plugin-react': '^5.2.0' },
+        devDependencies: { vite: '^8.4.0', '@vitejs/plugin-react': '^6.3.0' },
       }),
       'vite.config.js': "import { defineConfig } from 'vite';\nimport react from '@vitejs/plugin-react';\n\nexport default defineConfig({ plugins: [react()] });\n",
       'index.html': '<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8" />\n    <title>React + Vite</title>\n  </head>\n  <body>\n    <div id="root"></div>\n    <script type="module" src="/src/main.jsx"></script>\n  </body>\n</html>\n',
@@ -234,7 +275,7 @@ export default function App() {
         type: 'module',
         scripts: { dev: 'vite', build: 'vite build', preview: 'vite preview' },
         dependencies: { vue: '^3.5.0' },
-        devDependencies: { vite: '^7.3.0', '@vitejs/plugin-vue': '^6.0.0' },
+        devDependencies: { vite: '^8.4.0', '@vitejs/plugin-vue': '^6.1.0' },
       }),
       'vite.config.js': "import { defineConfig } from 'vite';\nimport vue from '@vitejs/plugin-vue';\n\nexport default defineConfig({ plugins: [vue()] });\n",
       'index.html': '<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8" />\n    <title>Vue + Vite</title>\n  </head>\n  <body>\n    <div id="app"></div>\n    <script type="module" src="/src/main.js"></script>\n  </body>\n</html>\n',
@@ -274,7 +315,7 @@ h1 { color: #42b883; }
         private: true,
         type: 'module',
         scripts: { dev: 'vite', build: 'vite build', preview: 'vite preview' },
-        devDependencies: { vite: '^7.3.0', svelte: '^5.0.0', '@sveltejs/vite-plugin-svelte': '^6.2.0' },
+        devDependencies: { vite: '^8.4.0', svelte: '^5.60.0', '@sveltejs/vite-plugin-svelte': '^7.3.0' },
       }),
       'vite.config.js': "import { defineConfig } from 'vite';\nimport { svelte } from '@sveltejs/vite-plugin-svelte';\n\nexport default defineConfig({ plugins: [svelte()] });\n",
       'index.html': '<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8" />\n    <title>Svelte + Vite</title>\n  </head>\n  <body>\n    <div id="app"></div>\n    <script type="module" src="/src/main.js"></script>\n  </body>\n</html>\n',
@@ -310,20 +351,19 @@ h1 { color: #42b883; }
         private: true,
         type: 'module',
         scripts: { dev: 'vite', build: 'vite build' },
-        devDependencies: { vite: '^7.3.0', tailwindcss: '^3.4.0', postcss: '^8.5.0', autoprefixer: '^10.4.0' },
+        devDependencies: { vite: '^8.4.0', tailwindcss: '^4.3.0', '@tailwindcss/vite': '^4.3.0' },
       }),
-      'postcss.config.js': 'export default { plugins: { tailwindcss: {}, autoprefixer: {} } };\n',
-      'tailwind.config.js': "/** @type {import('tailwindcss').Config} */\nexport default { content: ['./index.html', './src/**/*.js'], theme: { extend: {} }, plugins: [] };\n",
+      'vite.config.js': "import { defineConfig } from 'vite';\nimport tailwindcss from '@tailwindcss/vite';\n\nexport default defineConfig({ plugins: [tailwindcss()] });\n",
       'index.html': `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
     <title>Tailwind CSS + Vite</title>
   </head>
-  <body class="min-h-screen bg-gradient-to-br from-sky-50 to-indigo-100 flex items-center justify-center">
+  <body class="min-h-screen bg-linear-to-br from-sky-50 to-indigo-100 flex items-center justify-center">
     <main class="rounded-2xl bg-white/80 shadow-xl p-10 text-center space-y-4">
       <h1 class="text-4xl font-bold text-sky-600">Hello from Tailwind</h1>
-      <p class="text-slate-600">Utility classes compiled by PostCSS inside your browser.</p>
+      <p class="text-slate-600">Tailwind CSS 4 compiles these utility classes inside your browser.</p>
       <button id="btn" class="rounded-lg bg-indigo-600 px-4 py-2 text-white hover:bg-indigo-500">count is 0</button>
     </main>
     <script type="module" src="/src/main.js"></script>
@@ -331,7 +371,7 @@ h1 { color: #42b883; }
 </html>
 `,
       'src/main.js': "import './style.css';\n\nlet n = 0;\nconst btn = document.getElementById('btn');\nbtn.addEventListener('click', () => (btn.textContent = `count is ${++n}`));\n",
-      'src/style.css': '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n',
+      'src/style.css': '@import "tailwindcss";\n',
     }),
   },
 
@@ -342,7 +382,7 @@ h1 { color: #42b883; }
     command: 'npm install && npm run dev',
     test: { port: 5173, expect: 'Vite + HMR' },
     files: tree({
-      'package.json': json({ name: 'vite-demo', version: '1.0.0', private: true, type: 'module', scripts: { dev: 'vite', build: 'vite build' }, devDependencies: { vite: '^7.3.0' } }),
+      'package.json': json({ name: 'vite-demo', version: '1.0.0', private: true, type: 'module', scripts: { dev: 'vite', build: 'vite build' }, devDependencies: { vite: '^8.4.0' } }),
       'index.html': `<!doctype html>
 <html>
   <head><meta charset="utf-8" /><title>Vite in OpenWebContainer</title><link rel="stylesheet" href="/style.css" /></head>

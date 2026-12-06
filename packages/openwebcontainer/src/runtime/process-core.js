@@ -118,6 +118,11 @@ Object.assign(process, {
     return cwd;
   },
   chdir(dir) {
+    if (rt.thread) {
+      const e = new TypeError('process.chdir() is not supported in workers');
+      e.code = 'ERR_WORKER_UNSUPPORTED_OPERATION';
+      throw e;
+    }
     const p = String(dir).startsWith('/') ? String(dir) : cwd.replace(/\/$/, '') + '/' + dir;
     try {
       cwd = sys('chdir', { path: p });
@@ -236,6 +241,8 @@ Object.assign(process, {
   reallyExit(code) {
     rt.exiting = true;
     const c = Number(code) | 0;
+    // In a worker_threads thread this ends only the thread.
+    if (rt.thread) rt.thread.exit(c);
     // Block forever; the kernel terminates this worker.
     try {
       sysRaw('exit', { code: c });
@@ -254,6 +261,17 @@ Object.assign(process, {
       } catch (e) {
         err = e;
       }
+    }
+    // Uncaught errors in a worker thread are not printed: they become the Worker's 'error' event.
+    if (rt.thread) {
+      process.exitCode = 1;
+      if (!rt.exiting) {
+        rt.exiting = true;
+        try {
+          process.emit('exit', 1);
+        } catch {}
+      }
+      return rt.thread.fail(err);
     }
     const text = formatFatal(err);
     process._writeStderr(text);
@@ -308,6 +326,7 @@ export function cleanStack(stack) {
 // Keep the kernel informed about which signals have JS handlers, so that it can apply
 // default actions (terminate) for the others even if the worker is busy.
 function syncSignals() {
+  if (rt.thread) return; // signals are delivered to the main thread only
   const list = [...signalNames].filter((s) => process.listenerCount(s) > 0);
   try {
     sys('signals', { list });

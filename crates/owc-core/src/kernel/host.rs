@@ -25,10 +25,11 @@ pub trait Host {
     fn spawn_worker(&self, pid: Pid, init: Value);
     /// Forcefully terminate the worker for `pid`.
     fn terminate_worker(&self, pid: Pid);
-    /// Post an asynchronous message to a worker process.
-    fn post(&self, pid: Pid, msg: Value, bin: Option<Vec<u8>>);
-    /// Deliver the response to a previously deferred synchronous syscall.
-    fn complete_syscall(&self, pid: Pid, resp: Vec<u8>);
+    /// Post an asynchronous message to thread `chan` of a worker process (0 = its main thread).
+    fn post(&self, pid: Pid, chan: u32, msg: Value, bin: Option<Vec<u8>>);
+    /// Deliver the response to a previously deferred synchronous syscall made on channel `chan`
+    /// (0 = the process' main thread, otherwise a `worker_threads` thread of it).
+    fn complete_syscall(&self, pid: Pid, chan: u32, resp: Vec<u8>);
     /// Bytes written to a host output sink (terminal or API process output stream).
     fn output(&self, sink: u32, data: &[u8]);
     /// Container-level events: `exit`, `port`, `server-ready`, `watch`, `xdg-open`, `error`...

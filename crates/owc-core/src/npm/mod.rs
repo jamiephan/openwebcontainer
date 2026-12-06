@@ -31,7 +31,14 @@ pub const WASM_SUBSTITUTES: &[(&str, &str)] = &[("rollup", "@rollup/wasm-node"),
 /// Packages that load a WebAssembly fallback of their native bindings from a separate package
 /// (when `process.versions.webcontainer` is set). The companion is installed alongside, pinned to
 /// the same version, so nothing has to be downloaded at runtime.
-pub const WASM_COMPANIONS: &[(&str, &str)] = &[("next", "@next/swc-wasm-nodejs")];
+pub const WASM_COMPANIONS: &[(&str, &str)] =
+    &[("next", "@next/swc-wasm-nodejs"), ("lightningcss", "lightningcss-wasm")];
+
+/// Native binding packages a loader `require()`s by platform name, provided by a companion's
+/// WebAssembly build with the same API: (companion, binding package name). A one-line alias
+/// package is written next to the companion after every install. `lightningcss` (Vite 8,
+/// Tailwind CSS 4) loads `lightningcss-<platform>-<arch>-<libc>` and has no WASI fallback.
+pub const WASM_BINDING_ALIASES: &[(&str, &str)] = &[("lightningcss-wasm", "lightningcss-linux-x64-gnu")];
 
 fn substitute(name: &str, spec: &str) -> Option<(String, String)> {
     if spec.starts_with("npm:") {
@@ -282,16 +289,18 @@ fn dep_map(v: &Value, key: &str) -> Vec<(String, String)> {
         .unwrap_or_default()
 }
 
+/// Whether an optional dependency is platform-specific and cannot run here. Packages built for the
+/// `wasm32` CPU (napi-rs `*-wasm32-wasi` bindings such as `@rolldown/binding-wasm32-wasi` or
+/// `@tailwindcss/oxide-wasm32-wasi`) are portable: they are installed, and their loaders fall back
+/// to them when no native binding matches.
 fn has_native_constraints(m: &Value) -> bool {
-    let os_ok = match m.get("os").and_then(|o| o.as_array()) {
-        Some(list) if !list.is_empty() => {
-            list.iter().any(|x| x.as_str() == Some("linux")) && !list.iter().any(|x| x.as_str() == Some("!linux"))
-        }
-        _ => true,
+    let list = |k: &str| -> Vec<&str> {
+        m.get(k).and_then(|c| c.as_array()).map(|l| l.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default()
     };
-    let has_cpu = m.get("cpu").and_then(|c| c.as_array()).map(|l| !l.is_empty()).unwrap_or(false);
-    let has_os = m.get("os").and_then(|c| c.as_array()).map(|l| !l.is_empty()).unwrap_or(false);
-    !os_ok || has_cpu || has_os
+    let (cpu, os) = (list("cpu"), list("os"));
+    let wasm = !cpu.is_empty() && cpu.iter().all(|c| *c == "wasm32");
+    let os_ok = os.is_empty() || (os.contains(&"linux") && !os.contains(&"!linux"));
+    !(wasm && os_ok) && (!cpu.is_empty() || !os.is_empty())
 }
 
 pub struct InstallOpts {
@@ -654,7 +663,13 @@ pub async fn install(ctx: &Ctx, root: &str, opts: InstallOpts) -> Result<usize, 
                     let entries = tar::untar(&raw)?;
                     let dest = path::join(root, &n.path);
                     k.with_vfs(|vfs| -> Result<(), String> {
-                        let _ = vfs.rm(&dest, true, true);
+                        // Clear an older copy, but keep its node_modules: packages are extracted
+                        // in parallel, so dependencies nested below this one may already be there.
+                        for (entry, _) in vfs.readdir(&dest).unwrap_or_default() {
+                            if entry != "node_modules" {
+                                let _ = vfs.rm(&path::join(&dest, &entry), true, true);
+                            }
+                        }
                         vfs.mkdir(&dest, true).map_err(|e| e.to_string())?;
                         for e in &entries {
                             // strip the first path component ("package/")
@@ -743,6 +758,65 @@ pub async fn install(ctx: &Ctx, root: &str, opts: InstallOpts) -> Result<usize, 
         if !keep.contains(&n) {
             let _ = k.with_vfs(|v| v.rm(&path::join(&node_modules, &n), true, true));
             removed += 1;
+        }
+    }
+
+    // ---- Prune extraneous nested packages (left over from an older version of their parent)
+    for n in tree.nodes.iter().skip(1) {
+        // bundled dependencies ship inside the tarball's own node_modules
+        if n.manifest
+            .get("bundleDependencies")
+            .or(n.manifest.get("bundledDependencies"))
+            .is_some_and(|b| !b.is_null() && b != &json!(false) && b != &json!([]))
+        {
+            continue;
+        }
+        let nm = path::join(&path::join(root, &n.path), "node_modules");
+        let entries = k.vfs().readdir(&nm).unwrap_or_default();
+        for (name, _) in entries {
+            if name.starts_with('.') {
+                continue;
+            }
+            let scoped: Vec<String> = if name.starts_with('@') {
+                k.vfs()
+                    .readdir(&path::join(&nm, &name))
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(s, _)| format!("{}/{}", name, s))
+                    .collect()
+            } else {
+                vec![name]
+            };
+            for pkg in scoped {
+                if !n.children.contains_key(&pkg) {
+                    let _ = k.with_vfs(|v| v.rm(&path::join(&nm, &pkg), true, true));
+                }
+            }
+        }
+    }
+
+    // ---- Native binding aliases (see WASM_BINDING_ALIASES)
+    for n in tree.nodes.iter().skip(1) {
+        for (companion, alias) in WASM_BINDING_ALIASES {
+            if n.real_name != *companion {
+                continue;
+            }
+            let dir = path::join(&path::dirname(&path::join(root, &n.path)), alias);
+            let manifest = json!({ "name": alias, "version": n.version, "main": "index.js", "description": format!("OpenWebContainer alias of {}", companion) });
+            let _ = k.with_vfs(|v| -> crate::errno::SysResult<()> {
+                v.mkdir(&dir, true)?;
+                v.write_file(
+                    &path::join(&dir, "package.json"),
+                    manifest.to_string().as_bytes(),
+                    WriteOpts::overwrite(),
+                )?;
+                v.write_file(
+                    &path::join(&dir, "index.js"),
+                    format!("module.exports = require({:?});\n", companion).as_bytes(),
+                    WriteOpts::overwrite(),
+                )?;
+                Ok(())
+            });
         }
     }
 
@@ -1695,5 +1769,15 @@ mod tests {
         assert_eq!(pick_version(&pkt, "^3"), None);
         assert_eq!(parse_spec("@types/node@^20"), ("@types/node".into(), "^20".into()));
         assert_eq!(parse_spec("express"), ("express".into(), "".into()));
+    }
+    #[test]
+    fn platform_specific_optional_deps() {
+        assert!(!has_native_constraints(&json!({})));
+        assert!(has_native_constraints(&json!({ "cpu": ["x64"], "os": ["linux"] })));
+        assert!(has_native_constraints(&json!({ "os": ["darwin"] })));
+        // napi-rs WASI bindings run anywhere
+        assert!(!has_native_constraints(&json!({ "cpu": ["wasm32"] })));
+        assert!(has_native_constraints(&json!({ "cpu": ["wasm32"], "os": ["win32"] })));
+        assert!(has_native_constraints(&json!({ "cpu": ["wasm32", "x64"] })));
     }
 }

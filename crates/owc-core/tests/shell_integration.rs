@@ -14,14 +14,21 @@ struct TestHost {
     spawner: futures::executor::LocalSpawner,
     out: RefCell<HashMap<u32, Vec<u8>>>,
     events: RefCell<Vec<(String, Value)>>,
+    /// (pid, chan, message) posted to worker threads, and (pid, chan) of completed syscalls.
+    posts: RefCell<Vec<(Pid, u32, Value)>>,
+    completions: RefCell<Vec<(Pid, u32)>>,
     now: Cell<f64>,
 }
 
 impl Host for TestHost {
     fn spawn_worker(&self, _pid: Pid, _init: Value) {}
     fn terminate_worker(&self, _pid: Pid) {}
-    fn post(&self, _pid: Pid, _msg: Value, _bin: Option<Vec<u8>>) {}
-    fn complete_syscall(&self, _pid: Pid, _resp: Vec<u8>) {}
+    fn post(&self, pid: Pid, chan: u32, msg: Value, _bin: Option<Vec<u8>>) {
+        self.posts.borrow_mut().push((pid, chan, msg));
+    }
+    fn complete_syscall(&self, pid: Pid, chan: u32, _resp: Vec<u8>) {
+        self.completions.borrow_mut().push((pid, chan));
+    }
     fn output(&self, sink: u32, data: &[u8]) {
         self.out.borrow_mut().entry(sink).or_default().extend_from_slice(data);
     }
@@ -55,6 +62,8 @@ fn setup() -> (LocalPool, Rc<TestHost>, Kernel) {
         spawner: pool.spawner(),
         out: RefCell::new(HashMap::new()),
         events: RefCell::new(Vec::new()),
+        posts: RefCell::new(Vec::new()),
+        completions: RefCell::new(Vec::new()),
         now: Cell::new(0.0),
     });
     let k = Kernel::new(host.clone(), "project");
@@ -235,4 +244,45 @@ fn api_kill_reaches_grandchildren_of_scripts() {
     k.signal_tree(top, "SIGKILL").unwrap();
     pool.run_until_stalled();
     assert!(!k.is_alive(cat), "grandchild survived: {:?}", k.list_processes());
+}
+
+fn sys(k: &Kernel, pid: Pid, chan: u32, req: Value) -> Option<Value> {
+    let resp = k.syscall_on(pid, chan, &owc_core::kernel::syscall::encode(&req, &[]))?;
+    let n = u32::from_le_bytes(resp[..4].try_into().unwrap()) as usize;
+    Some(serde_json::from_slice(&resp[4..4 + n]).unwrap())
+}
+
+#[test]
+fn worker_threads_get_their_own_events() {
+    let (mut pool, host, k) = setup();
+    // a worker process (the fake host never starts a Web Worker for it)
+    let pid = k.api_spawn("node", vec!["-e".into(), "".into()], None, None, None, 7).unwrap();
+    pool.run_until_stalled();
+    // deferred syscalls complete on the channel that made them
+    assert!(sys(&k, pid, 3, serde_json::json!({ "op": "sleep", "ms": 5 })).is_none());
+    pool.run_until_stalled();
+    assert_eq!(host.completions.borrow().as_slice(), &[(pid, 3)]);
+    // a server listening in thread 3: connections from the main thread are announced to thread 3,
+    // and each side's data goes to the thread that owns that end
+    let port =
+        sys(&k, pid, 3, serde_json::json!({ "op": "listen", "port": 0 })).unwrap()["ok"].as_u64().unwrap() as u16;
+    let client =
+        sys(&k, pid, 0, serde_json::json!({ "op": "connect", "port": port })).unwrap()["ok"].as_u64().unwrap() as u32;
+    let conn = host.posts.borrow().iter().find(|(_, _, m)| m["t"] == "conn").cloned().expect("conn event");
+    assert_eq!((conn.0, conn.1), (pid, 3));
+    let server_sock = conn.2["id"].as_u64().unwrap() as u32;
+    k.net_send(client, b"ping".to_vec());
+    k.net_send(server_sock, b"pong".to_vec());
+    let data: Vec<(u32, u64)> = host
+        .posts
+        .borrow()
+        .iter()
+        .filter(|(_, _, m)| m["t"] == "sockData")
+        .map(|(_, c, m)| (*c, m["id"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(data, vec![(3, server_sock as u64), (0, client as u64)]);
+    // when the thread ends, its server goes away but the process lives on
+    k.thread_exited(pid, 3);
+    assert!(!k.net_is_listening(port));
+    assert!(k.is_alive(pid));
 }

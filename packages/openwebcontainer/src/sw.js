@@ -179,8 +179,11 @@ async function serveModule(cid, kind, rest, search) {
   });
 }
 
-function errorPage(status, title, detail) {
-  const html = `<!doctype html><meta charset="utf-8"><title>${title}</title><style>body{font:14px system-ui,sans-serif;color:#ddd;background:#111;display:grid;place-items:center;height:100vh;margin:0}main{max-width:40em;padding:2em}h1{font-size:18px}code{color:#9cf}</style><main><h1>${title}</h1><p>${detail}</p></main>`;
+// `retry`: poll the same URL and reload once it stops answering 502 (the server came up).
+const RETRY_SCRIPT = `<script>(function poll(){setTimeout(function(){fetch(location.href,{method:'HEAD',cache:'no-store'}).then(function(r){if(r.status!==502)location.reload();else poll()},poll)},1000)})()</script>`;
+
+function errorPage(status, title, detail, retry = false) {
+  const html = `<!doctype html><meta charset="utf-8"><title>${title}</title><style>body{font:14px system-ui,sans-serif;color:#ddd;background:#111;display:grid;place-items:center;height:100vh;margin:0}main{max-width:40em;padding:2em}h1{font-size:18px}code{color:#9cf}</style><main><h1>${title}</h1><p>${detail}</p></main>${retry ? RETRY_SCRIPT : ''}`;
   return new Response(html, { status, headers: { 'content-type': 'text/html; charset=utf-8', ...SEC_HEADERS } });
 }
 
@@ -265,7 +268,7 @@ async function proxyPreview(cid, port, pathAndQuery, request) {
         else controller.enqueue(new Uint8Array(m.data));
       } else if (m.t === 'end') {
         if (!headDone) {
-          resolve(errorPage(502, `Nothing is listening on port ${port}`, `Start a server in the container (e.g. <code>npm run dev</code>) and reload. <br><small>${m.error || ''}</small>`));
+          resolve(errorPage(502, `Nothing is listening on port ${port}`, `Start a server in the container (e.g. <code>npm run dev</code>); this page reloads when it is up. <br><small>${m.error || ''}</small>`, true));
           return;
         }
         if (htmlChunks) {

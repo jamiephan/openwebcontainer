@@ -8,5 +8,7 @@
   { "name": "zlib internals used by minizlib/tar", "dir": "zlib-internals", "cmd": "node mz.js" },
   { "name": "Buffer indexOf/includes semantics", "dir": "buffer-search", "cmd": "node buf.js" },
   { "name": "http header objects and ES5 fs streams", "dir": "http-headers-fs-streams", "cmd": "node hdr.js" },
-  { "name": "fs.watch events", "dir": "fs-watch", "cmd": "node watch.js" }
+  { "name": "fs.watch events", "dir": "fs-watch", "cmd": "node watch.js" },
+  { "name": "node:wasi preview1 (Rust std program)", "dir": "wasi", "cmd": "node run.cjs 2>/dev/null" },
+  { "name": "worker_threads", "dir": "worker-threads", "cmd": "node main.cjs" }
 ]
