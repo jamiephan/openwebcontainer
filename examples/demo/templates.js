@@ -176,6 +176,14 @@ export const templates = {
     command: 'npm install && npm run dev',
     test: { port: 3000, expect: 'Hello Hono!' },
   },
+  nest: {
+    label: 'NestJS',
+    group: 'Backend & APIs',
+    source: 'npx @nestjs/cli@latest new --package-manager npm --skip-git',
+    open: 'src/app.service.ts',
+    command: 'npm install && npm run start:dev',
+    test: { port: 3000, expect: 'Hello World!' },
+  },
   koa: {
     label: 'Koa',
     group: 'Backend & APIs',
