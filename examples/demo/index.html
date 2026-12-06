@@ -6,6 +6,7 @@
     <title>OpenWebContainer — Node.js in your browser</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="xterm.css" />
+    <link rel="stylesheet" href="demo.css" />
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
@@ -17,23 +18,37 @@
       </div>
       <div class="templates">
         <label for="template">Template</label>
-        <select id="template">
-          <option value="express">Express server</option>
-          <option value="vite">Vite (HMR)</option>
-          <option value="node">Plain Node.js</option>
-        </select>
+        <select id="template"></select>
         <button id="load">Load</button>
       </div>
       <div id="status" class="status">booting…</div>
     </header>
     <main>
       <section class="files">
-        <div class="pane-title">Files <button id="refresh" title="Refresh">⟳</button></div>
-        <ul id="tree"></ul>
+        <div class="pane-title files-bar">
+          <span>Files</span>
+          <div class="toolbar" role="toolbar" aria-label="File actions">
+            <button id="new-file"></button>
+            <button id="new-folder"></button>
+            <button id="upload-files-btn"></button>
+            <button id="upload-folder-btn"></button>
+            <button id="open-folder"></button>
+            <button id="save-local" hidden></button>
+            <button id="refresh"></button>
+            <button id="collapse-all"></button>
+            <button id="toggle-hidden"></button>
+          </div>
+        </div>
+        <ul id="tree" role="tree" tabindex="0" aria-label="Project files"></ul>
+        <input id="upload-files" type="file" multiple hidden />
+        <input id="upload-folder" type="file" webkitdirectory multiple hidden />
       </section>
       <section class="editor">
         <div class="pane-title"><span id="filename">—</span><span class="hint">Ctrl/⌘+S to save</span></div>
-        <textarea id="code" spellcheck="false" placeholder="Select a file"></textarea>
+        <div id="editor-wrap">
+          <div id="editor"></div>
+          <div id="editor-empty"></div>
+        </div>
       </section>
       <section class="preview">
         <div class="pane-title">

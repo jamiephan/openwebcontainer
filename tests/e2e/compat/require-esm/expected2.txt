@@ -1,0 +1,9 @@
+keys __esModule,aDefault,default,first,live,meta,misc,objShorthand,onlyNamed,reX,shadow,starNs,structured,viaDynamic
+Thing thing:1 hi 1 true [ 'onlyNamed' ]
+structured d 7 shadow local
+live 1 2 shorthand {"renamed":1,"counter":0}
+meta {"url":true,"filename":true,"dirname":"string"}
+misc ["hi",1,"cjs-named","cjs-named",5,"/","a/b","A>B(aV)"]
+anon anon expr 42
+missing ERR_MODULE_NOT_FOUND
+dynamic true

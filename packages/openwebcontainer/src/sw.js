@@ -191,12 +191,23 @@ async function proxyPreview(cid, port, pathAndQuery, request) {
   if (!host) return errorPage(503, 'Preview unavailable', `The page running container <code>${cid}</code> is not open.`);
   const method = request.method;
   const body = method === 'GET' || method === 'HEAD' ? null : await request.arrayBuffer();
+  const prefix = `${SCOPE_PATH}/__owc/p/${cid}-${port}`;
+  // The dev server must see the request as coming from its own localhost origin (Next.js
+  // allowedDevOrigins, Vite's CSRF/host checks): map the host page's Origin/Referer onto it.
+  const local = `http://localhost:${port}`;
+  const toLocal = (u) => {
+    if (!u.startsWith(self.location.origin)) return u;
+    const rest = u.slice(self.location.origin.length);
+    return local + (rest.startsWith(prefix) ? rest.slice(prefix.length) || '/' : rest || '/');
+  };
   const headers = [];
   request.headers.forEach((v, k) => {
-    if (!HOP.has(k)) headers.push([k, v]);
+    if (HOP.has(k)) return;
+    if (k === 'origin') v = v === self.location.origin ? local : v;
+    else if (k === 'referer') v = toLocal(v);
+    headers.push([k, v]);
   });
   headers.push(['host', `localhost:${port}`]);
-  const prefix = `${SCOPE_PATH}/__owc/p/${cid}-${port}`;
   return new Promise((resolve) => {
     const ch = new MessageChannel();
     let controller;

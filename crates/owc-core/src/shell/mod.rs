@@ -509,7 +509,10 @@ async fn exec_simple(sh: Rc<Shell>, s: Simple, io: Io, job: Rc<JobCtx>, in_pipel
         stdout: io.fds[1].clone(),
         stderr: io.fds[2].clone(),
         ppid: sh.pid,
-        pgid: job.pgid.get(),
+        // Job control (a process group per job) only in interactive shells, like POSIX shells;
+        // scripts (`sh -c`, npm scripts) keep children in the shell's group so killing the
+        // group stops everything they started.
+        pgid: if sh.interactive { job.pgid.get() } else { Some(sh.k.pgid_of(sh.pid).unwrap_or(sh.pid)) },
     };
     // Make sure the TTY is in cooked mode for the child.
     if let Some(t) = &sh.tty {

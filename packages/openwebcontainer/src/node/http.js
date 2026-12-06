@@ -4,7 +4,7 @@
 import EventEmitter from './events.js';
 import StreamModule, { Readable } from './stream.js';
 import { Buffer } from './buffer.js';
-import net, { isLocalHost } from './net.js';
+import net, { isLocalHost, isHostService } from './net.js';
 import { rt, ref, unref } from '../runtime/rt.js';
 import process from '../runtime/process-core.js';
 
@@ -102,7 +102,7 @@ export class HTTPParser {
         if (!headText) continue;
         const lines = headText.split('\r\n');
         const first = lines.shift();
-        const info = { headers: Object.create(null), rawHeaders: [] };
+        const info = { headers: {}, rawHeaders: [] }; // plain objects, like Node (libraries call headers.hasOwnProperty)
         if (this.kind === 'request') {
           const m = /^([A-Z-]+) (\S+) HTTP\/(\d)\.(\d)$/.exec(first);
           if (!m) return this._fail('HPE_INVALID_METHOD', 'Parse Error: Invalid method encountered');
@@ -271,7 +271,7 @@ export class IncomingMessage extends Readable {
     return this.socket;
   }
   get headersDistinct() {
-    const out = Object.create(null);
+    const out = {};
     for (let i = 0; i < this.rawHeaders.length; i += 2) (out[this.rawHeaders[i].toLowerCase()] ||= []).push(this.rawHeaders[i + 1]);
     return out;
   }
@@ -825,7 +825,8 @@ export class ClientRequest extends OutgoingMessage {
       if (opts.signal.aborted) process.nextTick(() => this.destroy(abortErr()));
       else opts.signal.addEventListener('abort', () => this.destroy(abortErr()), { once: true });
     }
-    this._local = isLocalHost(this.host);
+    this._socketPath = opts.socketPath; // Unix domain socket target (e.g. Docker-style APIs, tsx IPC)
+    this._local = !!this._socketPath || (isLocalHost(this.host) && !isHostService(this.protocol, this.host, this.port, this.path));
     this._createConnection = opts.createConnection;
     ref();
     this._refd = true;
@@ -842,7 +843,8 @@ export class ClientRequest extends OutgoingMessage {
   }
   _connectVirtual() {
     if (this.destroyed) return;
-    const socket = this._createConnection ? this._createConnection({ host: this.host, port: this.port }) : net.connect({ port: this.port, host: this.host });
+    const target = this._socketPath ? { path: this._socketPath } : { host: this.host, port: this.port };
+    const socket = this._createConnection ? this._createConnection(target) : net.connect(target);
     this.socket = socket;
     this.emit('socket', socket);
     socket.on('connect', () => this._flushPending());

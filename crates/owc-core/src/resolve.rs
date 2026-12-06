@@ -543,6 +543,19 @@ mod tests {
         let files: &[(&str, &str)] = &[
             ("/p/package.json", r##"{"name":"app","type":"module","imports":{"#util":"./src/util.js","#dep":"dep"}}"##),
             ("/p/src/util.js", ""),
+            // Condition order matters (Node walks keys in order): koa 3 and @jridgewell/sourcemap-codec.
+            (
+                "/p/node_modules/ordered/package.json",
+                r#"{"name":"ordered","exports":{".":{"require":"./lib/app.js","import":"./dist/app.mjs","default":"./dist/app.mjs"}}}"#,
+            ),
+            ("/p/node_modules/ordered/lib/app.js", ""),
+            ("/p/node_modules/ordered/dist/app.mjs", ""),
+            (
+                "/p/node_modules/fallback/package.json",
+                r#"{"name":"fallback","exports":{".":[{"import":{"types":"./t.d.mts","default":"./dist/x.mjs"},"default":{"default":"./dist/x.umd.js"}},"./dist/x.umd.js"]}}"#,
+            ),
+            ("/p/node_modules/fallback/dist/x.mjs", ""),
+            ("/p/node_modules/fallback/dist/x.umd.js", ""),
             ("/p/src/index.js", ""),
             ("/p/node_modules/dep/package.json", r#"{"name":"dep","main":"lib/main"}"#),
             ("/p/node_modules/dep/lib/main.js", ""),
@@ -593,6 +606,10 @@ mod tests {
             r.resolve(&v, "./node_modules/.bin/other", "/p", Mode::Require).unwrap().path,
             "/p/node_modules/dep/other.js"
         );
+        assert_eq!(res("ordered", Mode::Require).unwrap().0, "/p/node_modules/ordered/lib/app.js");
+        assert_eq!(res("ordered", Mode::Import).unwrap().0, "/p/node_modules/ordered/dist/app.mjs");
+        assert_eq!(res("fallback", Mode::Import).unwrap().0, "/p/node_modules/fallback/dist/x.mjs");
+        assert_eq!(res("fallback", Mode::Require).unwrap().0, "/p/node_modules/fallback/dist/x.umd.js");
         assert_eq!(split_package_name("@a/b/c/d").unwrap(), ("@a/b", "./c/d".to_string()));
     }
 }

@@ -28,6 +28,11 @@ const FETCH_CONCURRENCY: usize = 16;
 /// version numbers (installed under the original name, like an `npm:` alias).
 pub const WASM_SUBSTITUTES: &[(&str, &str)] = &[("rollup", "@rollup/wasm-node"), ("esbuild", "esbuild-wasm")];
 
+/// Packages that load a WebAssembly fallback of their native bindings from a separate package
+/// (when `process.versions.webcontainer` is set). The companion is installed alongside, pinned to
+/// the same version, so nothing has to be downloaded at runtime.
+pub const WASM_COMPANIONS: &[(&str, &str)] = &[("next", "@next/swc-wasm-nodejs")];
+
 fn substitute(name: &str, spec: &str) -> Option<(String, String)> {
     if spec.starts_with("npm:") {
         return None;
@@ -597,6 +602,18 @@ pub async fn install(ctx: &Ctx, root: &str, opts: InstallOpts) -> Result<usize, 
                 });
                 tree.nodes[place_at].children.insert(req.name.clone(), idx);
                 push_deps(&mut queue, &manifest, idx, req.dev, false, req.optional);
+                for (pkg, companion) in WASM_COMPANIONS {
+                    if real_name == *pkg {
+                        queue.push_back(DepReq {
+                            name: companion.to_string(),
+                            spec: version.clone(),
+                            from: idx,
+                            dev: req.dev,
+                            optional: true,
+                            peer: false,
+                        });
+                    }
+                }
             }
         }
     }

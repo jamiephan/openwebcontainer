@@ -1,0 +1,6 @@
+parent got {"n":2,"back":true}
+parent got {"n":4,"out":["child: connected=true send=function env.NODE_CHANNEL_FD=undefined argv=a1 X=1","child got {\"hello\":\"child\",\"n\":1}","child got {\"n\":3,\"nested\":{\"arr\":[1,\"two\",null]}}"]}
+parent: disconnect, connected=false
+parent: child exit 0 null
+stdio without ipc -> ERR_CHILD_PROCESS_IPC_REQUIRED
+spawn ipc: function

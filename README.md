@@ -38,13 +38,14 @@ await wc.spawn('node', ['index.js']);
 |---|---|
 | Kernel | In-memory POSIX VFS (symlinks, hard links, watchers, snapshots), processes as Web Workers, pipes, TTYs with line discipline, signals & job control, sync syscalls via `SharedArrayBuffer` + `Atomics` |
 | Shell (`jsh`) | pipelines, `&& \|\| ;`, redirections (`> >> < 2>&1 &>` heredocs), quoting, `$VAR ${x:-y} ${x##*/} $(…) $((…))`, globbing, `if/while/for/case`, functions, aliases, history, tab completion; ~70 coreutils (`ls cat grep find sort uniq tr cut tree curl wget …`) |
-| Node.js (v20 semantics) | CommonJS & **native ESM** (live bindings, cycles, TLA, `import.meta`), CJS↔ESM interop like Node, `fs` (sync/callback/promises/streams/watch), `http`/`https`/`net` (real HTTP/1.1 over virtual TCP), `child_process` (`spawn`, `exec`, `execSync`, `spawnSync`), `crypto` (hashes/HMAC/PBKDF2 in Rust), `zlib` (Rust), `util.inspect` ported from Node, `readline`, `events`, `stream`, `timers`, REPL, `node -e/-p`, `--env-file` |
+| Node.js (v22 semantics) | CommonJS & **native ESM** (live bindings, cycles, TLA, `import.meta`), CJS↔ESM interop like Node incl. `require(esm)`, `fs` (sync/callback/promises/streams/watch), `http`/`https`/`net` (real HTTP/1.1 over virtual TCP), `child_process` (`spawn`, `exec`, `execSync`, `spawnSync`, `fork` with IPC), `AsyncLocalStorage` across `await`, unix domain sockets, `NODE_OPTIONS`, CommonJS loader hooks (tsx), `crypto` (hashes/HMAC/PBKDF2 in Rust), `zlib` (Rust), `util.inspect` ported from Node, `readline`, `events`, `stream`, `timers`, REPL, `node -e/-p`, `--env-file` |
 | npm | `npm install/ci/uninstall/run/start/test/exec/init/ls/view`, `npx`, `pnpm`/`yarn` shims; semver resolution, hoisting, peer deps, sha512 integrity, lockfile v3, `.bin` links, WASM substitutes for `esbuild`/`rollup` |
 | Previews | Service Worker serves `http://<origin>/__owc/p/<id>-<port>/`; absolute paths, redirects, streaming, **WebSockets tunnelled** (Vite HMR works) |
 | Outbound | `fetch`/`http(s)` via CORS proxy; raw TCP/TLS via WebSocket relay (Rust Cloudflare Worker) |
-| Verified with | Express 4, Vite 5 (+HMR), esbuild-wasm, chalk 5, nanoid 5, kleur, is-number (see `tests/e2e`) |
+| Frameworks (demo templates, tested in CI) | **Next.js 16** (App Router, Fast Refresh), SvelteKit 2, Astro 5, React 19 / Vue 3 / Svelte 5 on Vite 7 (+HMR), Tailwind CSS 3, Express, Fastify 5, Hono 4, Koa 3, Socket.IO 4, TypeScript via tsx (see `tests/e2e/templates.mjs`) |
 
-Not supported: native addons / C++ builds, `worker_threads.Worker`, `cluster`, `http2`, crypto
+Not supported: native addons / C++ builds, `worker_threads.Worker` and `node:wasi` (so Vite 8 /
+Rolldown-based stacks such as Nuxt 4 don't run yet), `cluster`, an HTTP/2 transport, crypto
 ciphers & signatures, git (stub). See [limitations](docs/ARCHITECTURE.md#known-limitations--roadmap).
 
 ## Requirements
@@ -75,8 +76,11 @@ npm run dev          # wrangler dev: demo + proxy on http://127.0.0.1:8787
 ```
 
 Open <http://127.0.0.1:8787> — the demo boots a container, loads the Express template, runs
-`npm install && npm start` in the terminal and shows the preview. Pick "Vite (HMR)" to try a
-dev server with hot reload. Open more terminals with **+** (or Ctrl+Shift+T); each tab runs its own
+`npm install && npm start` in the terminal and shows the preview. Pick another starter from the
+**Template** menu (Next.js, SvelteKit, Astro, React, Vue, Svelte, Tailwind, Fastify, Hono, Koa,
+Socket.IO, TypeScript, …). The editor is **Monaco** (syntax highlighting, IntelliSense,
+Ctrl/⌘+S); the **Files** pane can create, rename, delete, upload and download files and folders,
+accepts drag and drop, and can open a folder from your computer (File System Access API). Open more terminals with **+** (or Ctrl+Shift+T); each tab runs its own
 `jsh` session, and closing a tab (× or `exit`) hangs up the jobs started in it.
 
 ## Tests

@@ -242,8 +242,9 @@ impl OwcKernel {
         self.k.api_resize(pid, cols, rows);
     }
 
+    /// `WebContainerProcess.kill()`: signals the process and its process group.
     pub fn kill(&self, pid: u32, signal: String) -> bool {
-        self.k.signal(pid, &signal).is_ok()
+        self.k.signal_tree(pid, &signal).is_ok()
     }
 
     /// Synchronous syscall from a worker. Returns the response, or undefined if deferred.

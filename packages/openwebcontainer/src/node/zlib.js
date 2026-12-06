@@ -43,6 +43,41 @@ class ZlibBase extends Transform {
     this._z = new rt.wasm.ZStream(mode, this._level);
     this.bytesWritten = 0;
     this._finishFlush = opts.finishFlush ?? constants.Z_FINISH;
+    // Node internals that libraries such as minizlib (tar, npm, cacache) reach into.
+    this._handle = { close() {}, reset: () => this.reset(), params() {}, setAllocator() {} };
+  }
+  /**
+   * Node's synchronous chunk processor: compress/decompress `chunk` with `flushFlag` and return
+   * the output (async when `cb` is given: output is pushed, then `cb()`).
+   */
+  _processChunk(chunk, flushFlag, cb) {
+    const data = input(chunk ?? Buffer.alloc(0));
+    let out;
+    try {
+      this.bytesWritten += data.length;
+      const parts = [];
+      const o = this._z.push(data);
+      if (o.length) parts.push(o);
+      if (flushFlag === constants.Z_FINISH) {
+        try {
+          const f = this._z.finish();
+          if (f.length) parts.push(f);
+        } catch (e) {
+          if (this._finishFlush !== constants.Z_SYNC_FLUSH) throw e;
+        }
+      } else if (flushFlag && flushFlag !== constants.Z_NO_FLUSH) {
+        const f = this._z.flush();
+        if (f.length) parts.push(f);
+      }
+      out = parts.length === 1 ? Buffer.from(parts[0]) : Buffer.concat(parts.map((p) => Buffer.from(p)));
+    } catch (e) {
+      const err = zerror(e);
+      if (cb) return process.nextTick(cb, err);
+      throw err;
+    }
+    if (!cb) return out;
+    if (out.length) this.push(out);
+    process.nextTick(cb);
   }
   _transform(chunk, enc, cb) {
     try {

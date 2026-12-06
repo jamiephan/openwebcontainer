@@ -489,6 +489,24 @@ impl Kernel {
                 Ok(id) => ok(json!(id)),
                 Err(e) => err(e, "connect", None),
             },
+            "listenUnix" => {
+                let path = p("path");
+                match self.net_listen_unix(pid, &path) {
+                    Ok(()) => ok(json!(path)),
+                    Err(e) => err(e, "listen", Some(&path)),
+                }
+            }
+            "unlistenUnix" => {
+                self.net_unlisten_unix(pid, &p("path"));
+                ok(Value::Null)
+            }
+            "connectUnix" => {
+                let path = p("path");
+                match self.net_connect_unix(Owner::Worker(pid), &path) {
+                    Ok(id) => ok(json!(id)),
+                    Err(e) => err(e, "connect", Some(&path)),
+                }
+            }
             "info" => {
                 let cfg = self.0.config.borrow();
                 ok(json!({ "workdir": cfg.workdir, "hostname": cfg.hostname, "registry": cfg.registry }))
@@ -586,6 +604,43 @@ impl Kernel {
                     p.child_stdin.remove(&cpid);
                 }
             }
+            // IPC (child_process.fork): `pid` set = parent -> that child; absent = child -> its parent.
+            // The payload (JSON text, Node's default serialization) is passed through untouched.
+            "ipcSend" => match n(a, "pid").map(|p| p as Pid) {
+                Some(cpid) => {
+                    let ok = self.0.procs.borrow().get(&cpid).map(|c| c.ipc_parent == Some(pid)).unwrap_or(false);
+                    if ok {
+                        self.0.host.post(cpid, json!({ "t": "ipc" }), Some(req.bin.clone()));
+                    }
+                }
+                None => {
+                    let parent = self.0.procs.borrow().get(&pid).and_then(|p| p.ipc_parent);
+                    if let Some(pp) = parent.filter(|pp| self.is_alive(*pp)) {
+                        self.0.host.post(pp, json!({ "t": "childIpc", "pid": pid }), Some(req.bin.clone()));
+                    }
+                }
+            },
+            "ipcDisconnect" => match n(a, "pid").map(|p| p as Pid) {
+                Some(cpid) => {
+                    let was = self
+                        .0
+                        .procs
+                        .borrow_mut()
+                        .get_mut(&cpid)
+                        .filter(|c| c.ipc_parent == Some(pid))
+                        .map(|c| c.ipc_parent.take())
+                        .is_some();
+                    if was {
+                        self.0.host.post(cpid, json!({ "t": "ipcDisconnect" }), None);
+                    }
+                }
+                None => {
+                    let parent = self.0.procs.borrow_mut().get_mut(&pid).and_then(|p| p.ipc_parent.take());
+                    if let Some(pp) = parent {
+                        self.0.host.post(pp, json!({ "t": "childIpcDisconnect", "pid": pid }), None);
+                    }
+                }
+            },
             "sockWrite" => self.net_send(n(a, "id").unwrap_or(0.0) as u32, req.bin),
             "sockEnd" => self.net_end(n(a, "id").unwrap_or(0.0) as u32),
             "sockClose" => self.net_close(n(a, "id").unwrap_or(0.0) as u32),

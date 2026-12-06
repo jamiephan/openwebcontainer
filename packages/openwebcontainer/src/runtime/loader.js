@@ -9,6 +9,8 @@
 import { rt, sys, sysRaw, track, textDecoder } from './rt.js';
 import process from './process-core.js';
 import { getBuiltin, builtinNames, isBuiltin } from './builtins.js';
+import { transformEsm } from './require-esm.js';
+import { transformCjsAwaits } from './await-transform.js';
 
 const wrapper = ['(function (exports, require, module, __filename, __dirname) { ', '\n});'];
 
@@ -34,14 +36,6 @@ export function encodePath(p) {
 
 export function fsUrl(path) {
   return `${rt.config.origin}${rt.config.vmBase}/fs${encodePath(path)}`;
-}
-
-function requireEsmError(path, parent) {
-  const e = new Error(
-    `require() of ES Module ${path}${parent ? ` from ${parent}` : ''} not supported.\nInstead change the require of ${path} to a dynamic import() which is available in all CommonJS modules.`,
-  );
-  e.code = 'ERR_REQUIRE_ESM';
-  return e;
 }
 
 export class Module {
@@ -72,6 +66,9 @@ export class Module {
   }
 
   _compile(content, filename) {
+    // Code from loader hooks (tsx, babel, ...) hasn't been through the kernel's import() rewrite.
+    if (this[kPrepared]) this[kPrepared] = false;
+    else content = rewriteForEval(String(content));
     const fn = compileWrapper(content, filename);
     const dir = dirname(filename);
     const require = makeRequire(this);
@@ -80,6 +77,8 @@ export class Module {
 }
 
 function compileWrapper(content, filename) {
+  // AsyncLocalStorage propagation across await (see async-context.js).
+  content = transformCjsAwaits(content);
   const code = wrapper[0] + content + wrapper[1] + '\n//# sourceURL=' + filename;
   try {
     return (0, eval)(code);
@@ -114,11 +113,20 @@ Module.runMain = () => {};
 Module._preloadModules = () => {};
 Module._initPaths = () => {};
 
+// Handlers take Node's (module, filename) signature; the loader passes the already-read source as
+// a third argument, but wrappers installed by loader hooks may call them without it.
+const kPrepared = Symbol('owc.preparedSource');
+function readSource(filename) {
+  return loadSource(null, null, filename).source;
+}
 Module._extensions['.js'] = function (module, filename, source) {
+  if (source === undefined) source = readSource(filename);
+  module[kPrepared] = true;
   module._compile(source, filename);
 };
 Module._extensions['.cjs'] = Module._extensions['.js'];
 Module._extensions['.json'] = function (module, filename, source) {
+  if (source === undefined) source = textDecoder.decode(sysRaw('readFile', { path: filename }).bin);
   try {
     module.exports = JSON.parse(source.charCodeAt(0) === 0xfeff ? source.slice(1) : source);
   } catch (e) {
@@ -158,6 +166,22 @@ Module._resolveFilename = function (request, parent, isMain, options) {
   }
 };
 
+const ownResolveFilename = Module._resolveFilename;
+
+/** Node's findLongestRegisteredExtension: '.ts', '.test.js', ... (falls back to '.js'). */
+function registeredExtension(filename) {
+  const base = filename.slice(filename.lastIndexOf('/') + 1);
+  let idx = 0;
+  let i;
+  while ((i = base.indexOf('.', idx)) !== -1) {
+    idx = i + 1;
+    if (i === 0) continue; // dotfile
+    const ext = base.slice(i);
+    if (Object.prototype.hasOwnProperty.call(Module._extensions, ext)) return ext;
+  }
+  return '.js';
+}
+
 Module._load = function (request, parent, isMain, absPath) {
   if (!absPath && isBuiltin(request)) {
     const name = request.startsWith('node:') ? request.slice(5) : request;
@@ -168,6 +192,12 @@ Module._load = function (request, parent, isMain, absPath) {
       e.code = 'ERR_UNKNOWN_BUILTIN_MODULE';
       throw e;
     }
+  }
+  // Loader hooks (tsx, ts-node, @babel/register, ...) patch Module._resolveFilename: honour it.
+  if (!absPath && Module._resolveFilename !== ownResolveFilename) {
+    const resolved = Module._resolveFilename(request, parent, isMain);
+    if (isBuiltin(resolved) && !resolved.startsWith('/')) return Module._load(resolved, parent, isMain);
+    absPath = resolved;
   }
   const parentDir = parent && parent.filename ? dirname(parent.filename) : process.cwd();
   const cacheKey = absPath ? null : parentDir + '\0' + request;
@@ -188,7 +218,7 @@ Module._load = function (request, parent, isMain, absPath) {
   if (cacheKey) Module._pathCache[cacheKey] = filename;
   const cached = Module._cache[filename];
   if (cached) return cached.exports;
-  if (loaded.format === 'module') throw requireEsmError(filename, parent?.filename);
+  if (loaded.format === 'module') return requireEsm(filename, loaded.source, parent);
   if (loaded.format === 'addon') process.dlopen();
   if (loaded.format === 'wasm') {
     const e = new Error(`Cannot require WebAssembly module ${filename}`);
@@ -206,7 +236,7 @@ Module._load = function (request, parent, isMain, absPath) {
   Module._cache[filename] = module;
   let ok = false;
   try {
-    const ext = loaded.format === 'json' ? '.json' : filename.endsWith('.cjs') ? '.cjs' : '.js';
+    const ext = loaded.format === 'json' ? '.json' : registeredExtension(filename);
     const handler = Module._extensions[ext] || Module._extensions['.js'];
     handler(module, filename, loaded.source);
     ok = true;
@@ -218,6 +248,101 @@ Module._load = function (request, parent, isMain, absPath) {
 };
 
 let mainModule = null;
+
+// ------------------------------------------------------------------ require(esm)
+const esmNamespaces = new Map(); // filename -> module namespace object (ESM loaded via require)
+const cjsNamespaces = new WeakMap(); // module.exports -> namespace (CJS imported by a required ESM)
+
+function newNamespace() {
+  const ns = Object.create(null);
+  Object.defineProperty(ns, Symbol.toStringTag, { value: 'Module' });
+  return ns;
+}
+
+/** Module namespace for a CommonJS module seen from ESM: default = module.exports + named keys. */
+function cjsNamespace(exports) {
+  const key = exports !== null && (typeof exports === 'object' || typeof exports === 'function') ? exports : null;
+  if (key && cjsNamespaces.has(key)) return cjsNamespaces.get(key);
+  const ns = newNamespace();
+  const names = key ? Object.keys(exports).filter((k) => k !== 'default') : [];
+  for (const k of ['default', ...names].sort()) {
+    Object.defineProperty(ns, k, { enumerable: true, get: k === 'default' ? () => exports : () => exports[k] });
+  }
+  Object.preventExtensions(ns);
+  if (key) cjsNamespaces.set(key, ns);
+  return ns;
+}
+
+function builtinNamespace(name) {
+  return cjsNamespace(getBuiltin(name.startsWith('node:') ? name.slice(5) : name));
+}
+
+/** Sort a namespace's keys (ES namespaces are ordered by code unit) and lock it. */
+function finishNamespace(ns, hasDefault) {
+  const entries = Object.keys(ns).map((k) => [k, Object.getOwnPropertyDescriptor(ns, k)]);
+  if (hasDefault && !entries.some(([k]) => k === '__esModule')) entries.push(['__esModule', { value: true, enumerable: true }]);
+  for (const [k] of entries) delete ns[k];
+  entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  for (const [k, d] of entries) Object.defineProperty(ns, k, { ...d, configurable: false, ...('value' in d ? { writable: false } : {}) });
+  Object.preventExtensions(ns);
+}
+
+function requireEsm(filename, source, parent) {
+  const module = new Module(filename, parent);
+  module.filename = filename;
+  module.paths = nodeModulePaths(dirname(filename));
+  const ns = newNamespace();
+  module.exports = ns;
+  Module._cache[filename] = module;
+  esmNamespaces.set(filename, ns);
+  let ok = false;
+  try {
+    const { code, hasDefault } = transformEsm(source, filename);
+    const fn = (0, eval)(code + '\n//# sourceURL=file://' + encodePath(filename));
+    const dir = dirname(filename);
+    const dep = (spec, attrs) => esmDependency(spec, attrs, filename, module);
+    // getters for own exports are defined first; sorting happens once dependencies are known
+    fn.call(undefined, ns, dep, globalThis.__owc_import, makeMeta({ url: fsUrl(filename) }), filename, dir);
+    finishNamespace(ns, hasDefault);
+    ok = true;
+  } finally {
+    if (!ok) {
+      delete Module._cache[filename];
+      esmNamespaces.delete(filename);
+    }
+  }
+  module.loaded = true;
+  // `export { x as 'module.exports' }` customizes what require() returns.
+  if (Object.prototype.hasOwnProperty.call(ns, 'module.exports')) module.exports = ns['module.exports'];
+  return module.exports;
+}
+
+/** Synchronously load an import of a require()d ES module (ESM resolution, `import` conditions). */
+function esmDependency(spec, attrs, filename, module) {
+  if (isBuiltin(spec)) return builtinNamespace(spec);
+  let r;
+  try {
+    r = sys('resolve', { spec, from: dirname(filename), mode: 'import' });
+  } catch (e) {
+    const err = new Error(e.code === 'MODULE_NOT_FOUND' ? `Cannot find ${/^[./]/.test(spec) ? 'module' : 'package'} '${spec}' imported from ${filename}` : e.message);
+    err.code = e.code === 'MODULE_NOT_FOUND' ? 'ERR_MODULE_NOT_FOUND' : e.code;
+    throw err;
+  }
+  if (r.format === 'builtin') return builtinNamespace(r.path);
+  if (r.format === 'json' || r.path.endsWith('.json')) {
+    if (!attrs || attrs.type !== 'json') {
+      const e = new TypeError(`Module "file://${r.path}" needs an import attribute of "type: json"`);
+      e.code = 'ERR_IMPORT_ATTRIBUTE_MISSING';
+      throw e;
+    }
+    const ns = newNamespace();
+    const value = Module._load(r.path, module, false, r.path);
+    Object.defineProperty(ns, 'default', { enumerable: true, value });
+    return ns;
+  }
+  const exports = Module._load(r.path, module, false, r.path);
+  return esmNamespaces.get(r.path) || cjsNamespace(exports);
+}
 
 export function makeRequire(module) {
   const require = (id) => module.require(id);
@@ -269,6 +394,21 @@ export function importModule(spec, referrer) {
     return track(import(/* @vite-ignore */ builtinUrl(name)));
   }
   const from = referrerToDir(referrer);
+  // file: URLs and relative/absolute specifiers may carry a query (cache busting, e.g.
+  // SvelteKit's `svelte.config.js?ts=…`): resolve the path, keep the query on the module URL so a
+  // different query gives a fresh module instance, like Node.
+  let suffix = '';
+  if (spec.startsWith('file:')) {
+    const u = new URL(spec);
+    spec = decodeURIComponent(u.pathname);
+    suffix = u.search;
+  } else if (/^\.{0,2}\//.test(spec)) {
+    const i = spec.search(/[?#]/);
+    if (i >= 0) {
+      suffix = spec.slice(i).split('#')[0];
+      spec = spec.slice(0, i);
+    }
+  }
   let r;
   try {
     r = sys('resolve', { spec, from, mode: 'import' });
@@ -278,7 +418,7 @@ export function importModule(spec, referrer) {
     return Promise.reject(err);
   }
   if (r.format === 'builtin') return track(import(/* @vite-ignore */ builtinUrl(r.path)));
-  return track(import(/* @vite-ignore */ fsUrl(r.path)));
+  return track(import(/* @vite-ignore */ fsUrl(r.path) + suffix));
 }
 
 const metaCache = new WeakMap();
@@ -328,7 +468,7 @@ export function rewriteForEval(code) {
 }
 
 export function evalCjs(code, filename = '[eval]') {
-  code = rewriteForEval(code);
+  code = transformCjsAwaits(rewriteForEval(code));
   const cwd = process.cwd();
   const m = new Module(filename, null);
   m.filename = (cwd === '/' ? '' : cwd) + '/' + filename;

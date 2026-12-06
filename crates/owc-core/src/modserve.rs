@@ -29,9 +29,10 @@ pub fn prepare_for_require(_path: &str, format: Format, src: &[u8]) -> (&'static
     let text = String::from_utf8_lossy(src);
     match format {
         Format::Json => ("json", text.into_owned()),
-        Format::Module => ("module", String::new()),
+        // ES modules: the runtime transforms them for require(esm) (Node 22 semantics).
+        Format::Module => ("module", text.into_owned()),
         Format::Wasm => ("wasm", String::new()),
-        Format::Ambiguous if is_esm_source(&text) => ("module", String::new()),
+        Format::Ambiguous if is_esm_source(&text) => ("module", text.into_owned()),
         _ => ("commonjs", jsmod::rewrite_cjs(&text)),
     }
 }

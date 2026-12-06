@@ -2096,7 +2096,11 @@ function formatNamespaceObject(keys, ctx, value, recurseTimes) {
   const output = new Array(keys.length);
   for (let i = 0; i < keys.length; i++) {
     try {
-      output[i] = formatProperty(ctx, value, recurseTimes, keys[i],
+      // OpenWebContainer: namespaces of require()d ES modules expose live bindings as getters;
+      // show their values like V8's exotic namespace objects (TDZ -> <uninitialized> below).
+      const desc = ObjectGetOwnPropertyDescriptor(value, keys[i]);
+      const source = desc && desc.get ? { [keys[i]]: value[keys[i]] } : value;
+      output[i] = formatProperty(ctx, source, recurseTimes, keys[i],
                                  kObjectType);
     } catch (err) {
       assert(isNativeError(err) && err.name === 'ReferenceError');

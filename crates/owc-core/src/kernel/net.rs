@@ -37,6 +37,8 @@ struct SockEnd {
 #[derive(Default)]
 pub struct Net {
     pub listeners: HashMap<u16, Pid>,
+    /// Unix domain socket listeners, keyed by absolute socket path.
+    pub unix: HashMap<String, Pid>,
     socks: HashMap<u32, SockEnd>,
     bridges: HashMap<u32, Bridge>,
     natives: HashMap<u32, NativeSock>,
@@ -62,6 +64,7 @@ impl Net {
     }
     /// Remove all listeners of `pid`, returning the freed ports.
     pub fn release_pid(&mut self, pid: Pid) -> Vec<u16> {
+        self.unix.retain(|_, p| *p != pid);
         let ports: Vec<u16> = self.listeners.iter().filter(|(_, p)| **p == pid).map(|(port, _)| *port).collect();
         for p in &ports {
             self.listeners.remove(p);
@@ -326,22 +329,75 @@ impl Kernel {
 
     /// Connect to a virtual port. Returns the connecting side's socket id.
     pub fn net_connect(&self, owner: Owner, port: u16) -> SysResult<u32> {
-        let (a, b, listener, remote_port) = {
+        let listener = *self.0.net.borrow().listeners.get(&port).ok_or(Errno::ECONNREFUSED)?;
+        Ok(self.net_pair(owner, listener, json!({ "port": port })))
+    }
+
+    /// Create a connected socket pair and announce the accepting side to `listener`.
+    fn net_pair(&self, owner: Owner, listener: Pid, mut conn: serde_json::Value) -> u32 {
+        let (a, b, remote_port) = {
             let mut net = self.0.net.borrow_mut();
-            let listener = *net.listeners.get(&port).ok_or(Errno::ECONNREFUSED)?;
             let a = net.alloc_sock();
             let b = net.alloc_sock();
             net.socks.insert(a, SockEnd { owner, peer: b });
             net.socks.insert(b, SockEnd { owner: Owner::Worker(listener), peer: a });
             let rp = net.ephemeral();
-            (a, b, listener, rp)
+            (a, b, rp)
         };
-        self.0.host.post(
-            listener,
-            json!({ "t": "conn", "port": port, "id": b, "remotePort": remote_port, "peer": a }),
-            None,
-        );
-        Ok(a)
+        if let Some(o) = conn.as_object_mut() {
+            o.insert("t".into(), json!("conn"));
+            o.insert("id".into(), json!(b));
+            o.insert("remotePort".into(), json!(remote_port));
+            o.insert("peer".into(), json!(a));
+        }
+        self.0.host.post(listener, conn, None);
+        a
+    }
+
+    // ---- Unix domain sockets (named by filesystem path; the socket file is a placeholder entry)
+
+    pub fn net_listen_unix(&self, pid: Pid, path: &str) -> SysResult<()> {
+        if self.0.net.borrow().unix.contains_key(path) {
+            return Err(Errno::EADDRINUSE);
+        }
+        let created = self.with_vfs(|v| {
+            if v.exists(path) {
+                return Err(Errno::EADDRINUSE); // like bind(2): a stale socket file must be unlinked first
+            }
+            v.write_file(
+                path,
+                &[],
+                crate::vfs::WriteOpts { create: true, truncate: true, append: false, exclusive: true },
+            )
+        });
+        created?;
+        self.0.net.borrow_mut().unix.insert(path.to_string(), pid);
+        Ok(())
+    }
+
+    pub fn net_unlisten_unix(&self, pid: Pid, path: &str) {
+        let removed = {
+            let mut net = self.0.net.borrow_mut();
+            if net.unix.get(path) == Some(&pid) {
+                net.unix.remove(path);
+                true
+            } else {
+                false
+            }
+        };
+        if removed {
+            // libuv unlinks the socket file when the server closes
+            let _ = self.with_vfs(|v| v.unlink(path));
+        }
+    }
+
+    pub fn net_connect_unix(&self, owner: Owner, path: &str) -> SysResult<u32> {
+        let listener = self.0.net.borrow().unix.get(path).copied();
+        match listener {
+            Some(l) => Ok(self.net_pair(owner, l, json!({ "path": path }))),
+            None if self.vfs().exists(path) => Err(Errno::ECONNREFUSED),
+            None => Err(Errno::ENOENT),
+        }
     }
 
     fn deliver(&self, to: u32, what: Delivery) {

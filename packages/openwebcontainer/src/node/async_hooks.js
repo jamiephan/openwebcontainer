@@ -1,11 +1,9 @@
 // Node.js `async_hooks` module (browser-compatible).
 //
-// Context propagation is synchronous: stores set via `run()` are visible for
-// the duration of the callback and are restored afterwards. Contexts are also
-// carried across async boundaries that go through `AsyncResource`
-// (`runInAsyncScope`, `bind`) or `AsyncLocalStorage.bind/snapshot`, so a host
-// runtime can wrap timers / I/O callbacks with `AsyncResource.bind` to get
-// propagation through those. Native `await` continuations are NOT tracked.
+// The current context frame lives in runtime/async-context.js, which also propagates it across
+// await (via a load-time transform), promise callbacks, timers and microtasks.
+
+import { ctx, runInFrame } from '../runtime/async-context.js';
 
 function invalidArgType(name, type, value) {
   const received =
@@ -19,7 +17,6 @@ function invalidArgType(name, type, value) {
 // Execution context state
 // ---------------------------------------------------------------------------
 const topLevelResource = {};
-let currentFrame = new Map(); // AsyncLocalStorage -> store
 let currentAsyncId = 1;
 let currentTriggerId = 0;
 let currentResource = topLevelResource;
@@ -35,15 +32,6 @@ function callHooks(name, ...args) {
   }
 }
 
-function runInFrame(frame, fn, thisArg, args) {
-  const prev = currentFrame;
-  currentFrame = frame;
-  try {
-    return Reflect.apply(fn, thisArg, args);
-  } finally {
-    currentFrame = prev;
-  }
-}
 
 // ---------------------------------------------------------------------------
 // AsyncLocalStorage
@@ -72,7 +60,7 @@ export class AsyncLocalStorage {
   }
 
   static snapshot() {
-    const captured = currentFrame;
+    const captured = ctx.frame;
     return function runInAsyncScope(fn, ...args) {
       return runInFrame(captured, fn, this, args);
     };
@@ -81,37 +69,37 @@ export class AsyncLocalStorage {
   disable() {
     if (this.#enabled) {
       this.#enabled = false;
-      if (currentFrame.has(this)) {
-        const frame = new Map(currentFrame);
+      if (ctx.frame.has(this)) {
+        const frame = new Map(ctx.frame);
         frame.delete(this);
-        currentFrame = frame;
+        ctx.frame = frame;
       }
     }
   }
 
   getStore() {
     if (!this.#enabled) return this.#defaultValue;
-    if (currentFrame.has(this)) return currentFrame.get(this);
+    if (ctx.frame.has(this)) return ctx.frame.get(this);
     return this.#defaultValue;
   }
 
   enterWith(store) {
     this.#enabled = true;
-    const frame = new Map(currentFrame);
+    const frame = new Map(ctx.frame);
     frame.set(this, store);
-    currentFrame = frame;
+    ctx.frame = frame;
   }
 
   run(store, callback, ...args) {
     this.#enabled = true;
-    const frame = new Map(currentFrame);
+    const frame = new Map(ctx.frame);
     frame.set(this, store);
     return runInFrame(frame, callback, undefined, args);
   }
 
   exit(callback, ...args) {
     if (!this.#enabled) return Reflect.apply(callback, undefined, args);
-    const frame = new Map(currentFrame);
+    const frame = new Map(ctx.frame);
     frame.delete(this);
     return runInFrame(frame, callback, undefined, args);
   }
@@ -141,7 +129,7 @@ export class AsyncResource {
       err.code = 'ERR_INVALID_ASYNC_ID';
       throw err;
     }
-    this[kFrame] = currentFrame;
+    this[kFrame] = ctx.frame;
     this[kAsyncId] = ++asyncIdCounter;
     this[kTriggerId] = triggerAsyncId;
     this[kDestroyed] = false;
@@ -150,11 +138,11 @@ export class AsyncResource {
   }
 
   runInAsyncScope(fn, thisArg, ...args) {
-    const prevFrame = currentFrame;
+    const prevFrame = ctx.frame;
     const prevId = currentAsyncId;
     const prevTrigger = currentTriggerId;
     const prevResource = currentResource;
-    currentFrame = this[kFrame];
+    ctx.frame = this[kFrame];
     currentAsyncId = this[kAsyncId];
     currentTriggerId = this[kTriggerId];
     currentResource = this;
@@ -163,7 +151,7 @@ export class AsyncResource {
       return Reflect.apply(fn, thisArg, args);
     } finally {
       callHooks('after', this[kAsyncId]);
-      currentFrame = prevFrame;
+      ctx.frame = prevFrame;
       currentAsyncId = prevId;
       currentTriggerId = prevTrigger;
       currentResource = prevResource;

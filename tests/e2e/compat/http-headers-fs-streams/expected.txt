@@ -1,0 +1,12 @@
+req.headers Object
+req.rawHeaders Array
+req.headersDistinct Object
+req.trailers Object
+req.rawTrailers Array
+res.getHeaders null-proto
+res.getHeaderNames Array
+res.getRawHeaderNames Array
+client res.headers Object client rawHeaders Array req.getHeaders null-proto
+WriteStream callable yes
+ReadStream callable yes
+no new function

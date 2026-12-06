@@ -44,8 +44,8 @@
     "access": "public",
     "provenance": true
   },
-  "dependencies": {},
   "devDependencies": {
+    "acorn": "^8.19.0",
     "buffer": "^6.0.3",
     "events": "^3.3.0",
     "readable-stream": "^4.7.0",

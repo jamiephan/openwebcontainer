@@ -60,6 +60,7 @@ export class WsBridge {
       if (conn.closed) return;
       if (m.t === 'send') {
         const isText = typeof m.data === 'string';
+        if (globalThis.__OWC_WS_DEBUG) console.debug('[owc-ws] -> server', path, isText ? m.data.slice(0, 160) : '<binary>');
         this.kernel.rawSend(sock, frame(isText ? 1 : 2, isText ? enc.encode(m.data) : new Uint8Array(m.data)));
       } else if (m.t === 'close') {
         const reason = enc.encode(m.reason || '');
@@ -75,6 +76,7 @@ export class WsBridge {
 
   data(sock, bytes) {
     const conn = this.conns.get(sock);
+    if (globalThis.__OWC_WS_DEBUG) console.debug('[owc-ws] raw <-', sock, bytes.length, conn ? (conn.open ? 'open' : 'handshake') : 'NO CONN');
     if (!conn) return;
     conn.buf = concat(conn.buf, bytes);
     if (!conn.open) {
@@ -149,6 +151,7 @@ export class WsBridge {
           o += f.length;
         }
         conn.frags = [];
+        if (globalThis.__OWC_WS_DEBUG) console.debug('[owc-ws] <- server', conn.fragOp === 1 ? dec.decode(all).slice(0, 160) : '<binary ' + all.length + '>');
         if (conn.fragOp === 1) conn.mp.postMessage({ t: 'message', data: dec.decode(all) });
         else conn.mp.postMessage({ t: 'message', data: all.buffer }, [all.buffer]);
       }
