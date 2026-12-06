@@ -25,7 +25,8 @@ JSON: `{"ok":false,"error":"..."}`.
 
 ### `GET /__owc/health`
 
-Returns `{"ok":true,"name":"owc-proxy","version":"0.1.0","relay":true}`.
+Returns `{"ok":true,"name":"owc-proxy","version":"<crate version>","relay":true}`. The
+browser client auto-detects the proxy by requesting this URL on the page origin.
 
 ### `ANY /__owc/proxy?url=<urlencoded absolute http(s) URL>[&redirect=manual]`
 
@@ -148,8 +149,10 @@ testing).
 ## Build, run, test
 
 Requirements: Rust with the `wasm32-unknown-unknown` target, wrangler v4 and
-`worker-build`. The `[build] command` in `wrangler.toml` installs
-`worker-build` itself.
+`worker-build` (matching the `worker` crate's minor version, 0.9). The
+`[build] command` in `wrangler.toml` (`scripts/worker-build.mjs`) installs
+`worker-build` with cargo if it is missing. Run `npm run build` at the repo
+root first, so that `dist/web` exists.
 
 ```sh
 cd crates/owc-proxy
@@ -189,10 +192,22 @@ toolchain that has only a zig `cc` shim, you need three things:
 ## Deploy
 
 ```sh
+npm ci && npm run build                                  # at the repo root: builds dist/web
 cd crates/owc-proxy
 wrangler deploy --dry-run --outdir /tmp/owc-proxy-dry   # verify the bundle
-wrangler deploy                                          # needs `wrangler login`
+wrangler deploy                                          # needs `wrangler login`; set ALLOWED_HOSTS first
+wrangler deploy --env demo                               # the locked-down public demo config
 ```
+
+This deploys the static site and the proxy on one origin. To use only the proxy
+from a site on another origin, point the client at it with
+`WebContainer.boot({ proxyUrl: 'https://<worker>.workers.dev/__owc' })`. CORS
+and CORP headers are already set for cross-origin use. `dist/web` must still
+exist (see [Static assets](#static-assets)).
+
+The repository's CI deploys `--env demo` from `main`, and Cloudflare preview
+versions (`pr-<number>` alias) for pull requests. The *Release* workflow
+deploys the top-level `owc-proxy` worker from tagged releases.
 
 ## Security notes
 
