@@ -356,6 +356,12 @@ export const createECDH = unsupported('createECDH');
 export const createDiffieHellman = unsupported('createDiffieHellman');
 export const scryptSync = unsupported('scryptSync');
 export const scrypt = unsupported('scrypt');
+// Present so that `import { X509Certificate } from 'node:crypto'` links; parsing certificates is not supported.
+export class X509Certificate {
+  constructor() {
+    unsupported('X509Certificate')();
+  }
+}
 
 export const webcrypto = web;
 export const subtle = web.subtle;
@@ -372,7 +378,7 @@ const crypto = {
   Hash, Hmac, KeyObject, createHash, createHmac, hash, getHashes, getCiphers, getCurves, randomBytes,
   randomFill, randomFillSync, randomUUID, randomUUIDv7, checkPrime, checkPrimeSync, generatePrime, generatePrimeSync, randomInt, getRandomValues, timingSafeEqual, pbkdf2, pbkdf2Sync, hkdf, hkdfSync,
   createSecretKey, createCipheriv, createDecipheriv, createSign, createVerify, sign, verify, generateKeyPair, generateKeyPairSync,
-  createPrivateKey, createPublicKey, publicEncrypt, privateDecrypt, createECDH, createDiffieHellman, scrypt, scryptSync,
+  createPrivateKey, createPublicKey, publicEncrypt, privateDecrypt, createECDH, createDiffieHellman, scrypt, scryptSync, X509Certificate,
   webcrypto, subtle, constants, getFips, setFips, secureHeapUsed,
 };
 export default crypto;

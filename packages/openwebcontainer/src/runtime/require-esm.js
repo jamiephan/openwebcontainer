@@ -98,7 +98,7 @@ function hasTopLevelAwait(node) {
 
 /**
  * Transform ES module source into `(function (__owc_ns, __owc_dep, __owc_import, __owc_meta,
- * __filename, __dirname) { ... })`. Returns { code, hasDefault } or throws ERR_REQUIRE_ASYNC_MODULE.
+ * __owc_filename, __owc_dirname) { ... })`. Returns { code, hasDefault } or throws ERR_REQUIRE_ASYNC_MODULE.
  */
 export function transformEsm(source, filename) {
   const ast = parse(source);
@@ -209,7 +209,7 @@ export function transformEsm(source, filename) {
   }
   let body = applyEdits(source, edits);
   if (body.startsWith('#!')) body = '//' + body.slice(2);
-  const code = `(function (__owc_ns, __owc_dep, __owc_import, __owc_meta, __filename, __dirname) {${pre.join(' ')}${body}\n})`;
+  const code = `(function (__owc_ns, __owc_dep, __owc_import, __owc_meta, __owc_filename, __owc_dirname) {${pre.join(' ')}${body}\n})`;
   return { code, hasDefault };
 }
 
@@ -293,8 +293,8 @@ function rewriteRefs(ast, bindings, edits, source) {
         awaitEdits(n, edits); // AsyncLocalStorage propagation (see async-context.js)
         return visit(n.argument);
       case 'ImportExpression': {
-        // import(x, opts) -> __owc_import(__filename, x)
-        edits.push([n.start, n.source.start, '__owc_import(__filename, ']);
+        // import(x, opts) -> __owc_import(__owc_filename, x)
+        edits.push([n.start, n.source.start, '__owc_import(__owc_filename, ']);
         visit(n.source);
         if (n.options) visit(n.options);
         return;
