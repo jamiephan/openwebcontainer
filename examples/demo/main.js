@@ -1,6 +1,6 @@
 // OpenWebContainer demo: a tiny in-browser IDE (files, Monaco editor, terminals, live preview).
 import { WebContainer } from './openwebcontainer.js';
-import { templates } from './templates.js';
+import { templates, fetchTemplate } from './templates.js';
 import { tabs, newTab, closeTab, selectTab, initTerminals, showError, runInFirstTab } from './terminals.js';
 import { createEditor } from './editor.js';
 import { createExplorer } from './explorer.js';
@@ -17,7 +17,7 @@ function populateTemplates(select) {
   const groups = new Map();
   for (const [key, t] of Object.entries(templates)) {
     const option = new Option(t.label ?? key, key);
-    if (t.description) option.title = t.description;
+    if (t.source) option.title = t.source;
     if (!t.group) {
       select.appendChild(option);
       continue;
@@ -82,13 +82,22 @@ async function loadTemplate(name) {
   if (!t) return status(`unknown template "${name}"`);
   const dirty = editor.dirtyPaths();
   if (dirty.length && !confirm(`Discard unsaved changes in ${dirty.join(', ')}?`)) return;
+  status(`loading ${t.label ?? name}…`);
+  let files;
+  try {
+    files = await fetchTemplate(name);
+  } catch (e) {
+    console.error(e);
+    return status(`could not load template "${name}": ${e.message}`);
+  }
   editor.closeAll();
   explorer.reset();
   await wc.fs.rm('.', { recursive: true, force: true }).catch(() => {});
   await wc.fs.mkdir('.', { recursive: true });
-  await wc.mount(t.files);
+  await wc.mount(files);
   await explorer.render();
-  const open = t.open ?? ['package.json', 'README.md'].find((f) => f in t.files) ?? Object.keys(t.files).find((f) => t.files[f].file);
+  status(`loaded ${t.label ?? name}`, true);
+  const open = t.open ?? ['package.json', 'README.md'].find((f) => f in files) ?? Object.keys(files).find((f) => files[f].file);
   if (open) await explorer.openFile(open);
   const url = new URL(location.href);
   if (url.searchParams.get('template') !== name) {

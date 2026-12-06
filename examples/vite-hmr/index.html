@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Vite dev server + HMR — OpenWebContainer</title>
+    <link rel="stylesheet" href="../style.css" />
+  </head>
+  <body>
+    <h1>Vite dev server + HMR</h1>
+    <p>Run Vite, then edit a file from the page with <code>wc.fs.writeFile</code>: the preview updates without reloading. See <code>main.js</code>.</p>
+    <div class="row">
+      <button id="edit" disabled>Change the CSS</button>
+      <button id="edit-js" disabled>Change the message (JS)</button>
+    </div>
+    <iframe id="preview" title="preview"></iframe>
+    <pre id="log"></pre>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>

@@ -2,7 +2,8 @@
 //   node scripts/build.mjs [--skip-wasm] [--dev]
 import { build } from 'esbuild';
 import { execSync } from 'node:child_process';
-import { cpSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
+import { packAll } from './pack-templates.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -79,6 +80,29 @@ await build({
 for (const f of ['index.html', 'style.css', 'favicon.svg']) {
   if (existsSync(path.join(root, 'examples/demo', f))) cpSync(path.join(root, 'examples/demo', f), path.join(web, f));
 }
+const templateKeys = packAll(path.join(web, 'templates'));
+
+// The small examples (examples/<name>/): bundle each main.js, pointing `openwebcontainer` at the
+// built API at the site root, and copy the HTML. Served at /examples/.
+const examples = readdirSync(path.join(root, 'examples'), { withFileTypes: true })
+  .filter((e) => e.isDirectory() && e.name !== 'demo' && existsSync(path.join(root, 'examples', e.name, 'main.js')))
+  .map((e) => e.name);
+const owcExternal = {
+  name: 'owc-external',
+  setup(b) {
+    b.onResolve({ filter: /^openwebcontainer$/ }, () => ({ path: '/openwebcontainer.js', external: true }));
+  },
+};
+await build({
+  ...common,
+  minify: false,
+  entryPoints: examples.map((name) => ({ in: path.join(root, 'examples', name, 'main.js'), out: `${name}/main` })),
+  format: 'esm',
+  outdir: path.join(web, 'examples'),
+  plugins: [owcExternal],
+});
+for (const f of ['index.html', 'style.css']) cpSync(path.join(root, 'examples', f), path.join(web, 'examples', f));
+for (const name of examples) cpSync(path.join(root, 'examples', name, 'index.html'), path.join(web, 'examples', name, 'index.html'));
 cpSync(path.join(root, 'node_modules/@xterm/xterm/css/xterm.css'), path.join(web, 'xterm.css'));
 if (existsSync(path.join(root, 'tests/e2e/fixtures'))) cpSync(path.join(root, 'tests/e2e/fixtures'), path.join(web, 'test'), { recursive: true });
 writeFileSync(
@@ -96,3 +120,4 @@ writeFileSync(
 const kib = (files) => files.map((f) => `${f} ${(readFileSync(path.join(web, f)).length / 1024).toFixed(0)} KiB`).join(', ');
 console.log('✔ built:', kib(['openwebcontainer.js', 'owc-runtime.js', 'owc-sw.js', 'owc_wasm_bg.wasm']));
 console.log('✔ demo:', kib(['demo.js', 'demo.css', ...Object.keys(monacoWorkers).map((w) => `monaco/${w}.js`)]));
+console.log(`✔ ${templateKeys.length} templates, examples: ${examples.join(', ')}`);

@@ -32,7 +32,8 @@
 | `crates/owc-wasm` | `wasm-bindgen` bindings: `OwcKernel` + `Hasher`, `Hmac`, `pbkdf2`, `ZStream`, `zlib`. |
 | `crates/owc-proxy` | Standalone Cloudflare Worker (workers-rs): CORS proxy, npm mirror, TCP relay, static hosting. |
 | `packages/openwebcontainer` | JS: public API, worker runtime, Node builtins, Service Worker. |
-| `examples/demo` | Demo IDE (xterm.js terminal, editor, preview). |
+| `examples/*` | Small single-purpose examples of the API (`hello-node`, `express-preview`, `terminal`, `filesystem`, `processes`, `vite-hmr`). |
+| `examples/demo` | Demo IDE (xterm.js terminal, editor, preview); framework starters in `examples/demo/templates/`. |
 | `tests/e2e` | Playwright suite run against `wrangler dev`. |
 
 ## Kernel

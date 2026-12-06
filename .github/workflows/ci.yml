@@ -172,10 +172,10 @@ jobs:
         run: npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/worker-bundle"
 
   templates:
-    # Every demo starter (examples/demo/templates.js) is installed with the in-container npm, started
-    # with its own command, and its preview must render. Linux only: it exercises the runtime and
-    # the real npm registry, not the host OS.
-    name: Demo templates
+    # Every demo starter (examples/demo/templates/) is installed with the in-container npm, started
+    # with its own command, and its preview must render; then every small example (examples/*/)
+    # runs. Linux only: it exercises the runtime and the real npm registry, not the host OS.
+    name: Demo templates & examples
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -207,6 +207,8 @@ jobs:
         run: node ../../scripts/worker-build.mjs
       - name: Run every template
         run: node tests/e2e/run.mjs --templates --retries 1
+      - name: Run the examples
+        run: node tests/e2e/run.mjs --examples --retries 1
 
   # Single required status check for branch protection.
   ci-ok:

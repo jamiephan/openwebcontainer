@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Interactive terminal — OpenWebContainer</title>
+    <link rel="stylesheet" href="../style.css" />
+    <link rel="stylesheet" href="main.css" />
+    <style>
+      #term { height: 420px; background: #0b0e12; padding: 6px; border-radius: 8px; resize: vertical; overflow: hidden; }
+    </style>
+  </head>
+  <body>
+    <h1>Interactive terminal</h1>
+    <p>
+      <a href="https://xtermjs.org">xterm.js</a> attached to the <code>jsh</code> shell through a pseudo terminal. Try
+      <code>ls -la</code>, <code>node</code>, <code>npm init -y</code>, <code>sleep 10 &amp;</code> then <code>jobs</code>,
+      or Ctrl+C. Drag the bottom edge to resize. See <code>main.js</code>.
+    </p>
+    <div id="term"></div>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>

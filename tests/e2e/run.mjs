@@ -1,12 +1,14 @@
 // End-to-end tests: boots OpenWebContainer in headless Chromium against a local
 // `wrangler dev` (which serves dist/web and the Rust proxy worker on one origin).
 //   node tests/e2e/run.mjs [--url http://127.0.0.1:8790] [--only name] [--headed]
+//                          [--templates | --examples | --stress]
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { tests, stressTests } from './tests.mjs';
 import { templateTests } from './templates.mjs';
+import { exampleTests } from './examples.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const argv = process.argv.slice(2);
@@ -67,7 +69,7 @@ let fail = 0;
 const retries = Number(opt('--retries', '0'));
 const runOne = (t) =>
   Promise.race([t.fn(page, base), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), t.timeout || 60000))]);
-const selected = argv.includes('--templates') ? templateTests : argv.includes('--stress') ? [...tests, ...stressTests] : tests;
+const selected = argv.includes('--templates') ? templateTests : argv.includes('--examples') ? exampleTests : argv.includes('--stress') ? [...tests, ...stressTests] : tests;
 for (const t of selected) {
   if (only && !t.name.includes(only)) continue;
   for (let attempt = 0; ; attempt++) {
