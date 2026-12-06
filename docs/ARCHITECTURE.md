@@ -27,7 +27,7 @@
 
 | Path | What |
 |---|---|
-| `crates/owc-core` | Platform-independent kernel: `vfs`, `resolve`, `kernel/{mod,io,net,syscall,host}`, `shell/{parse,mod,editor}`, `builtins` (coreutils), `npm/{mod,tar}`, `modserve`. Compiles natively (tests) and to wasm32. |
+| `crates/owc-core` | Platform-independent kernel: `vfs`, `resolve`, `kernel/{mod,io,net,syscall,host}`, `shell/{parse,mod,editor}`, `builtins` (coreutils), `applets/{text,sed,awk,files,archive,sys}` (busybox-style applets), `npm/{mod,tar}`, `modserve`. Compiles natively (tests) and to wasm32. |
 | `crates/owc-jsmod` | Dependency-free JS lexer: ESM import analysis/rewriting, CJS export detection (cjs-module-lexer semantics), syntax detection. |
 | `crates/owc-wasm` | `wasm-bindgen` bindings: `OwcKernel` + `Hasher`, `Hmac`, `pbkdf2`, `ZStream`, `zlib`. |
 | `crates/owc-proxy` | Standalone Cloudflare Worker (workers-rs): CORS proxy, npm mirror, TCP relay, static hosting. |

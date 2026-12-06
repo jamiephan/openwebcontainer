@@ -307,6 +307,7 @@ impl Kernel {
         for (dir, names) in [
             ("/usr/local/bin", &["node", "npm", "npx", "pnpm", "yarn", "corepack"][..]),
             ("/bin", crate::builtins::COREUTILS),
+            ("/bin", crate::applets::NAMES),
         ] {
             for name in names {
                 let p = format!("{}/{}", dir, name);

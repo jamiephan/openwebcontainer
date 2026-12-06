@@ -5,6 +5,7 @@
 //! resolution algorithm. Everything here compiles both natively (for tests) and to
 //! `wasm32-unknown-unknown` (where `owc-wasm` wires it to the browser).
 
+pub mod applets;
 pub mod builtins;
 pub mod errno;
 pub mod kernel;
