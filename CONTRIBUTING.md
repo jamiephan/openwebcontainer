@@ -33,6 +33,7 @@ npm run build && node tests/e2e/run.mjs --stress
 | Node builtins parity | Linux | 293 tests comparing the polyfills with real Node (pinned in `.nvmrc`); Linux-only because OWC emulates Node on Linux |
 | Build | Linux, Windows, macOS | WASM kernel + JS bundles (uploaded per OS) |
 | E2E | Linux, Windows, macOS | Playwright/Chromium suite against `wrangler dev` using that OS's build; on Linux also proxy smoke tests and `wrangler deploy --dry-run` |
+| Demo templates | Linux | Installs, starts and renders every starter in `examples/demo/templates.js` (`node tests/e2e/run.mjs --templates`) |
 | CI passed | — | Aggregate status — use this as the single required check in branch protection |
 | Deploy demo | Linux | On pushes to `main` only, after *CI passed*: deploys the tested build to <https://openwebcontainer-demo.jamiephan.workers.dev> (`wrangler deploy --env demo`) and checks the live site |
 

@@ -171,11 +171,48 @@ jobs:
         working-directory: crates/owc-proxy
         run: npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/worker-bundle"
 
+  templates:
+    # Every demo starter (examples/demo/templates.js) is installed with the in-container npm, started
+    # with its own command, and its preview must render. Linux only: it exercises the runtime and
+    # the real npm registry, not the host OS.
+    name: Demo templates
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/../ms-playwright
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          wasm-tools: "true"
+          cache-key: worker
+      - uses: actions/download-artifact@v8
+        with:
+          name: build-ubuntu-latest
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+      - name: Install Chromium
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      - name: Install Chromium system deps
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+      - name: Build worker
+        working-directory: crates/owc-proxy
+        run: node ../../scripts/worker-build.mjs
+      - name: Run every template
+        run: node tests/e2e/run.mjs --templates --retries 1
+
   # Single required status check for branch protection.
   ci-ok:
     name: CI passed
     if: always()
-    needs: [lint, rust-test, node, build, e2e]
+    needs: [lint, rust-test, node, build, e2e, templates]
     runs-on: ubuntu-latest
     steps:
       - name: Check results

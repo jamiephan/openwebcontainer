@@ -96,8 +96,48 @@ Deferred syscalls are what make `execSync`/`spawnSync` work: the parent worker s
     export const name = __m.name …` with names from `analyze_cjs` (re-exports followed);
   * for builtins: facade over `__owc_builtin(name)` with export names registered by the runtime;
   * JSON as `application/json` (Node requires `with { type: 'json' }`).
-* Ambiguous `.js` (no `"type"`) is syntax-detected like Node 22. `require()` of real ESM throws
-  `ERR_REQUIRE_ESM` (Node 20 semantics).
+* Ambiguous `.js` (no `"type"`) is syntax-detected like Node 22.
+* **`require(esm)`** (Node 22.12+ semantics): browsers can only load ES modules asynchronously, so
+  an ES module reached through `require()` is parsed with acorn (`runtime/require-esm.js`) and
+  turned into a synchronous function: static imports are hoisted and loaded with ESM `import`
+  conditions; references to imported names become namespace property reads (`a` →
+  `__owc_i0.a`) so bindings stay live and cycles work; exports are getters on a sorted,
+  null-prototype namespace defined before the body runs. Top-level await throws
+  `ERR_REQUIRE_ASYNC_MODULE`; `__esModule` and `export { x as "module.exports" }` behave like
+  Node. A module loaded both ways gets two instances (one native, one transformed).
+* **Loader hooks**: a patched `Module._resolveFilename` and handlers registered in
+  `Module._extensions` (by longest extension, e.g. `.ts`) are honoured, so tsx, ts-node,
+  `@babel/register` and pirates-based hooks work for CommonJS. `NODE_OPTIONS` `--require` /
+  `--import` are applied before the command line's own flags. ESM loader hooks
+  (`module.register`) are accepted but not executed.
+* Dynamic `import()` accepts `file:` URLs and query strings (`./config.js?t=…` gives a fresh
+  instance, like Node).
+
+## AsyncLocalStorage
+
+Node propagates `AsyncLocalStorage` through V8's async context frames; browsers have no engine
+support, so the runtime carries the current frame itself (`runtime/async-context.js`):
+
+* **`await`**: CommonJS modules, require()d ES modules and `eval("…")` strings (webpack's
+  eval devtools, e.g. the Next.js dev server) are transformed at load time
+  (`runtime/await-transform.js`): `await X` → `__owc_r(__owc_c(), await __owc_w(X))`, which
+  restores the frame captured before the await on fulfilment *and* rejection; `for await` loops
+  are wrapped the same way. Only text is inserted, so line numbers are unchanged.
+* `Promise#then` callbacks, timers, `setImmediate`, `process.nextTick` and `queueMicrotask`
+  run in the frame that was current when they were scheduled.
+* Every event delivered by the kernel starts in the root frame.
+
+Native ES modules served to the browser are not transformed, so awaits inside them do not
+propagate a store (frameworks' server code is CommonJS or webpack output, which is covered).
+
+## Processes and IPC
+
+* `child_process.fork()` / `stdio: [..., 'ipc']` create a real IPC channel: the parent sets
+  `NODE_CHANNEL_FD` like Node, the kernel routes `ipcSend`/`ipcDisconnect` messages between the
+  two workers, payloads use Node's default JSON serialization, and `process.send`,
+  `process.connected`, `process.channel.ref()/unref()` and the `disconnect` events behave like
+  Node (the child stays alive while it listens).
+* `WebContainerProcess.kill()` signals the process's whole process group.
 
 ## Event-loop liveness
 
@@ -107,6 +147,15 @@ dynamic imports, `fetch` and body reads, WebAssembly compilation. When the count
 the runtime waits two macrotasks, emits `beforeExit`, and exits with `process.exitCode`.
 
 ## Networking
+
+* **Unix domain sockets**: `server.listen(path)`, `net.connect(path)` and http `socketPath` use a
+  kernel table keyed by socket path (a placeholder file is created and unlinked on close, like
+  libuv); `EADDRINUSE`, `ENOENT` and `ECONNREFUSED` follow Node.
+* Requests to the page's own service endpoints (`<origin>/__owc/…`, e.g. the npm mirror) always
+  use the real network, even when the page is served from localhost.
+* Preview requests are presented to the dev server as coming from its own
+  `http://localhost:<port>` origin (`Host`, `Origin` and `Referer` are mapped), which
+  satisfies Next.js `allowedDevOrigins` and Vite's host checks.
 
 `kernel/net.rs`: `listen(port)` registers the worker; `connect(port)` creates a *pair* of socket
 ids (one per endpoint, so a process can talk to itself) and posts `conn` to the listener. Bytes are
@@ -149,7 +198,12 @@ hooks; `npx` runs local bins or installs into `/home/.npm/_npx/<pkg>`.
 ## Known limitations / roadmap
 
 * Native addons (`.node`) and C/C++ build steps cannot run (WASM substitutes only).
-* `worker_threads.Worker`, `cluster`, `dgram`, `http2`, crypto ciphers/signatures are not
+* **`worker_threads.Worker` and `node:wasi`** are the main missing pieces. They are required by
+  Rolldown's WebAssembly build (Vite 8, Nuxt 4, SvelteKit 3, Astro 6+) and other napi-rs WASI
+  packages (e.g. oxc-parser); the templates therefore use Vite 7 / SvelteKit 2 / Astro 5. Until
+  worker_threads exists, `ESBUILD_WORKER_THREADS=0` makes esbuild's `transformSync` use its
+  child-process path.
+* `cluster`, `dgram`, an HTTP/2 transport (the `http2` module surface exists), crypto ciphers/signatures are not
   implemented yet (clear `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` errors).
 * The filesystem is in memory; persist via `export()`/`mount()` snapshots.
 * Kernel runs on the host page's main thread — very CPU-heavy kernel work (huge `npm install`s)
