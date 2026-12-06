@@ -350,6 +350,19 @@ function registeredExtension(filename) {
   return '.js';
 }
 
+/**
+ * A loader hook (tsx, ts-node, @swc-node/register, ...) has registered a handler for this TypeScript
+ * file's extension. The hook then owns the file: it is loaded through `Module._extensions`
+ * (CommonJS) even when it uses `import` syntax, the way tsx's hooks take over format detection in
+ * Node. OWC does not run ESM loader hooks, so the native ES module path would bypass the hook
+ * (and its extensionless `./x` resolution).
+ */
+export function typeScriptOwnedByHook(filename) {
+  if (!isTypeScriptFile(filename)) return false;
+  const ext = registeredExtension(filename);
+  return ext !== '.js' && Module._extensions[ext] !== ownJsHandler;
+}
+
 Module._load = function (request, parent, isMain, absPath) {
   if (!absPath && isBuiltin(request)) {
     const name = request.startsWith('node:') ? request.slice(5) : request;
@@ -401,7 +414,9 @@ Module._load = function (request, parent, isMain, absPath) {
   if (cacheKey) Module._pathCache[cacheKey] = filename;
   const cached = Module._cache[filename];
   if (cached) return cached.exports;
-  if (loaded.format === 'module') return requireEsm(filename, loaded.ts ? stripModuleTypes(loaded.source, filename) : loaded.source, parent);
+  if (loaded.format === 'module' && !(loaded.ts && typeScriptOwnedByHook(filename))) {
+    return requireEsm(filename, loaded.ts ? stripModuleTypes(loaded.source, filename) : loaded.source, parent);
+  }
   if (loaded.format === 'addon') process.dlopen();
   if (loaded.format === 'wasm') {
     const e = new Error(`Cannot require WebAssembly module ${filename}`);

@@ -11,7 +11,7 @@ import { setupStdio } from './stdio.js';
 import { installIpc } from './ipc.js';
 import { installAsyncContext } from './async-context.js';
 import * as timers from './timers.js';
-import Module, { installEsmBridge, runMainCjs, runMainEsm, evalCjs } from './loader.js';
+import Module, { installEsmBridge, runMainCjs, runMainEsm, evalCjs, typeScriptOwnedByHook } from './loader.js';
 import { stripSource } from './typescript.js';
 import { builtinExportNames, getBuiltin } from './builtins.js';
 import { Buffer } from '../node/buffer.js';
@@ -527,7 +527,7 @@ async function runThread(d) {
       throw e;
     }
     setArgv([execPath, main.path, ...opts.argv], opts.execArgv);
-    if (main.format === 'module') await runMainEsm(main.path);
+    if (main.format === 'module' && !typeScriptOwnedByHook(main.path)) await runMainEsm(main.path);
     else runMainCjs(main.path);
   }
   scheduleExitCheck();
@@ -638,7 +638,8 @@ async function boot(d) {
   if (opts.check) {
     return process.exit(0);
   }
-  if (main.format === 'module') {
+  // A TypeScript entry claimed by a loader hook (`tsx src/server.ts`) runs through that hook.
+  if (main.format === 'module' && !typeScriptOwnedByHook(main.path)) {
     await runMainEsm(main.path);
   } else {
     runMainCjs(main.path);

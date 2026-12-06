@@ -52,15 +52,18 @@ export const templateTests = Object.entries(templates)
               document.body.appendChild(f);
               const t0 = Date.now();
               const poll = () => {
-                const body = f.contentDocument?.body?.innerText || '';
-                if (body.includes(expect) || Date.now() - t0 > 180000) resolve(body);
+                const body = f.contentDocument?.body?.textContent || '';
+                if (body.includes(expect) || Date.now() - t0 > 15000) resolve(body);
                 else setTimeout(poll, 500);
               };
               poll();
             }),
           [url, t.test.expect],
         );
-        assert.ok(text.includes(t.test.expect), `preview did not render "${t.test.expect}":\n${text.slice(0, 500)}\n--- server output ---\n${await page.evaluate(() => window.__tpl.out.slice(-3000))}`);
+        if (!text.includes(t.test.expect)) {
+          const diag = await run(page, 'sh', ['-c', `ps; curl -s -m 5 http://localhost:${t.test.port}/; echo " [curl $?]"`]);
+          assert.fail(`preview did not render "${t.test.expect}":\n${text.slice(0, 500)}\n--- server output ---\n${await page.evaluate(() => window.__tpl.out.slice(-3000))}\n--- ps / curl ---\n${diag.out}\n--- iframe ---\n${await page.evaluate(() => { const f = document.getElementById('tpl-frame'); return f.src + '\n' + (f.contentDocument?.documentElement?.outerHTML ?? '(cross-origin / no document)').slice(-1500); })}`);
+        }
       } finally {
         // stop the dev server (the whole process group) so the next template can reuse the port
         await page.evaluate(async () => {
