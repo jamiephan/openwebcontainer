@@ -1,6 +1,7 @@
 //! Minimal tar (ustar / pax / GNU long names) reader and gzip decoding.
 
 use std::io::Read;
+use std::ops::Range;
 
 #[derive(Debug, Clone)]
 pub struct TarEntry {
@@ -8,17 +9,51 @@ pub struct TarEntry {
     /// b'0' file, b'5' dir, b'2' symlink, b'1' hardlink
     pub kind: u8,
     pub mode: u32,
-    pub data: Vec<u8>,
+    /// File contents: a range of the archive passed to `untar` (no copy is made).
+    pub data: Range<usize>,
     pub link: String,
 }
 
+pub fn is_gzip(data: &[u8]) -> bool {
+    data.len() >= 18 && data[0] == 0x1f && data[1] == 0x8b
+}
+
+/// Incremental gzip decoder: `step()` inflates a bounded amount per call, so a caller on the
+/// browser's main thread can yield between steps instead of freezing the page on big archives.
+pub struct Gunzip<'a> {
+    dec: flate2::read::MultiGzDecoder<&'a [u8]>,
+    out: Vec<u8>,
+}
+
+impl<'a> Gunzip<'a> {
+    pub fn new(data: &'a [u8]) -> Self {
+        // The trailer holds the uncompressed size (ISIZE, mod 2^32, of the last member):
+        // allocating it up front avoids growing (copying, zero-filling) a 100+ MB buffer.
+        let n = data.len();
+        let isize =
+            if n >= 4 { u32::from_le_bytes([data[n - 4], data[n - 3], data[n - 2], data[n - 1]]) as usize } else { 0 };
+        let hint = if isize >= n / 2 && isize / 1100 <= n { isize } else { n * 4 };
+        Gunzip { dec: flate2::read::MultiGzDecoder::new(data), out: Vec::with_capacity(hint) }
+    }
+
+    /// Inflate up to `max` more bytes. Returns false once the archive is fully decoded.
+    pub fn step(&mut self, max: u64) -> Result<bool, String> {
+        let n = (&mut self.dec).take(max).read_to_end(&mut self.out).map_err(|e| format!("gunzip: {}", e))?;
+        Ok(n as u64 == max)
+    }
+
+    pub fn finish(self) -> Vec<u8> {
+        self.out
+    }
+}
+
 pub fn gunzip(data: &[u8]) -> Result<Vec<u8>, String> {
-    if data.len() < 2 || data[0] != 0x1f || data[1] != 0x8b {
+    if !is_gzip(data) {
         return Ok(data.to_vec()); // not compressed
     }
-    let mut out = Vec::with_capacity(data.len() * 4);
-    flate2::read::MultiGzDecoder::new(data).read_to_end(&mut out).map_err(|e| format!("gunzip: {}", e))?;
-    Ok(out)
+    let mut g = Gunzip::new(data);
+    while g.step(u64::MAX)? {}
+    Ok(g.finish())
 }
 
 fn parse_octal(b: &[u8]) -> u64 {
@@ -137,7 +172,7 @@ pub fn untar(data: &[u8]) -> Result<Vec<TarEntry>, String> {
             path: name,
             kind,
             mode,
-            data: if kind == b'0' { body.to_vec() } else { Vec::new() },
+            data: if kind == b'0' { body_start..body_end } else { 0..0 },
             link,
         });
     }
@@ -174,7 +209,25 @@ mod tests {
         let e = untar(&tar).unwrap();
         assert_eq!(e.len(), 2);
         assert_eq!(e[0].path, "package/index.js");
-        assert_eq!(e[0].data, b"hello");
+        assert_eq!(&tar[e[0].data.clone()], b"hello");
         assert_eq!(e[1].path, "package/very/long.js");
+    }
+
+    #[test]
+    fn gunzip_in_steps() {
+        use std::io::Write;
+        let raw: Vec<u8> = (0..300_000u32).flat_map(|i| (i % 251).to_le_bytes()).collect();
+        let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        enc.write_all(&raw).unwrap();
+        let gz = enc.finish().unwrap();
+        let mut g = Gunzip::new(&gz);
+        let mut steps = 0;
+        while g.step(100_000).unwrap() {
+            steps += 1;
+        }
+        assert!(steps >= 10, "{steps}");
+        assert_eq!(g.finish(), raw);
+        assert_eq!(gunzip(&gz).unwrap(), raw);
+        assert_eq!(gunzip(b"plain").unwrap(), b"plain");
     }
 }

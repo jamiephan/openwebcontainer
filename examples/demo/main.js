@@ -1,7 +1,7 @@
 // OpenWebContainer demo: a tiny in-browser IDE (files, Monaco editor, terminals, live preview).
 import { WebContainer } from './openwebcontainer.js';
 import { templates, fetchTemplate } from './templates.js';
-import { tabs, newTab, closeTab, selectTab, initTerminals, showError, runInFirstTab } from './terminals.js';
+import { tabs, newTab, closeTab, closeAllTabs, attachTerminals, selectTab, initTerminals, showError, runInFirstTab } from './terminals.js';
 import { createEditor } from './editor.js';
 import { createExplorer } from './explorer.js';
 
@@ -33,27 +33,129 @@ function populateTemplates(select) {
 }
 populateTemplates($('template'));
 
-let wc;
-const t0 = performance.now();
+// ---------------------------------------------------------------------------
+// Preview pane: an iframe, covered by a placeholder until a server is ready.
+// ---------------------------------------------------------------------------
+let previewUrl = ''; // root URL of the server shown in the preview
+let previewHref = ''; // the page currently shown (follows navigation inside the preview)
+
+/** Show the placeholder over the preview (`busy` adds a spinner), or hide it with `null`. */
+function placeholder(text, { busy = false } = {}) {
+  const el = $('preview-placeholder');
+  el.hidden = text === null;
+  el.classList.toggle('busy', busy);
+  if (text !== null) $('preview-message').textContent = text;
+}
+
+function setAddress(href) {
+  previewHref = href;
+  if (document.activeElement !== $('url')) $('url').value = href;
+  $('open').href = href;
+}
+
+function showPreview(url, href = url) {
+  previewUrl = url;
+  $('url').disabled = false;
+  setAddress(href);
+  $('preview').src = href;
+  placeholder(null);
+}
+
+function clearPreview(text, opts) {
+  previewUrl = previewHref = '';
+  $('url').value = '';
+  $('url').disabled = true;
+  $('open').removeAttribute('href');
+  $('preview').src = 'about:blank';
+  placeholder(text, opts);
+}
+
+$('reload').onclick = () => previewHref && ($('preview').src = previewHref);
+
+// Address bar: a full URL, or a path resolved against the server's root ("/api", "api?x=1").
+$('url').addEventListener('keydown', (e) => {
+  if (!previewUrl) return;
+  if (e.key === 'Escape') {
+    $('url').value = previewHref;
+    $('url').blur();
+  } else if (e.key === 'Enter') {
+    const v = $('url').value.trim();
+    let href;
+    try {
+      href = /^https?:\/\//i.test(v) ? new URL(v).href : new URL(v.replace(/^\/+/, ''), previewUrl).href;
+    } catch {
+      return status(`invalid address "${v}"`);
+    }
+    $('url').blur();
+    showPreview(previewUrl, href);
+  }
+});
+$('url').addEventListener('blur', () => ($('url').value = previewHref));
+// Follow navigation inside the preview (links, redirects): it is same-origin, so readable.
+$('preview').addEventListener('load', () => {
+  try {
+    const href = $('preview').contentWindow.location.href;
+    if (previewUrl && href.startsWith(previewUrl.replace(/\/$/, ''))) setAddress(href);
+  } catch {}
+});
+
+// ---------------------------------------------------------------------------
+// The container. A template switch tears it down and boots a fresh one, so nothing from the
+// previous project (servers, watchers, background jobs, preview URLs) survives. The editor,
+// explorer and terminals talk to `container`, which always forwards to the current instance.
+// ---------------------------------------------------------------------------
+let wc = null;
+const container = new Proxy(
+  {},
+  {
+    get(_, key) {
+      if (!wc) throw new Error('WebContainer is restarting');
+      const v = wc[key];
+      return typeof v === 'function' ? v.bind(wc) : v;
+    },
+  },
+);
+
+async function boot() {
+  const t0 = performance.now();
+  const instance = await WebContainer.boot();
+  instance.on('server-ready', (port, url) => {
+    if (instance !== wc) return;
+    showPreview(url);
+    status(`server ready on :${port}`, true);
+  });
+  instance.on('port', (port, type, url) => {
+    if (instance !== wc || type !== 'close' || url !== previewUrl) return;
+    status(`port ${port} closed`);
+    clearPreview(`The server on port ${port} stopped. Start it again in the terminal.`);
+  });
+  wc = instance;
+  window.wc = instance; // handy for poking around in devtools
+  attachTerminals(container);
+  return Math.round(performance.now() - t0);
+}
+
+placeholder('Booting WebContainer…', { busy: true });
+let bootMs;
 try {
-  wc = await WebContainer.boot();
+  bootMs = await boot();
 } catch (e) {
   status('boot failed');
+  placeholder('WebContainer failed to boot (see the terminal).');
   showError(e.message);
   throw e;
 }
-window.wc = wc; // handy for poking around in devtools
-status(`booted in ${Math.round(performance.now() - t0)} ms`, true);
-initTerminals(wc);
+status(`booted in ${bootMs} ms`, true);
+initTerminals(container);
 
 const editor = createEditor({
-  wc,
+  wc: container,
   status,
   onDirtyChange: () => explorer?.decorate(),
   onDownload: (path) => explorer.download(path),
 });
 const explorer = createExplorer({
-  wc,
+  wc: container,
   status,
   editor,
   // Opening a computer folder replaces the project: stop whatever runs in the first terminal.
@@ -64,48 +166,62 @@ const explorer = createExplorer({
 });
 window.demo = { tabs, newTab, closeTab, selectTab, editor, explorer, loadTemplate };
 
-wc.on('server-ready', (port, url) => {
-  $('url').value = url;
-  $('open').href = url;
-  $('preview').src = url;
-  status(`server ready on :${port}`, true);
-});
-wc.on('port', (port, type) => {
-  if (type === 'close' && $('url').value.includes(`-${port}/`)) status(`port ${port} closed`);
-});
-await newTab();
-
-$('reload').onclick = () => ($('preview').src = $('url').value || 'about:blank');
+let switching = false;
+let booted = false; // the first template loads into the container booted above
 
 async function loadTemplate(name) {
   const t = templates[name];
   if (!t) return status(`unknown template "${name}"`);
+  if (switching) return;
   const dirty = editor.dirtyPaths();
   if (dirty.length && !confirm(`Discard unsaved changes in ${dirty.join(', ')}?`)) return;
-  status(`loading ${t.label ?? name}…`);
-  let files;
+  const label = t.label ?? name;
+  switching = true;
+  $('load').disabled = $('template').disabled = true;
   try {
-    files = await fetchTemplate(name);
+    status(`loading ${label}…`);
+    let files;
+    try {
+      files = await fetchTemplate(name);
+    } catch (e) {
+      console.error(e);
+      return status(`could not load template "${name}": ${e.message}`);
+    }
+    // Full switch: stop everything and start over in a fresh container.
+    editor.closeAll();
+    explorer.reset();
+    if (booted) {
+      clearPreview(`Restarting WebContainer for ${label}…`, { busy: true });
+      closeAllTabs();
+      wc.teardown();
+      wc = null;
+      const ms = await boot();
+      status(`rebooted in ${ms} ms`, true);
+    }
+    booted = true;
+    if (t.command && t.server !== false) clearPreview(`Starting ${label}… the preview appears when its server is ready.`, { busy: true });
+    else clearPreview('This template starts no web server: its output is in the terminal. Run a server there to preview it.');
+    await wc.mount(files);
+    await explorer.render();
+    status(`loaded ${label}`, true);
+    const open = t.open ?? ['package.json', 'README.md'].find((f) => f in files) ?? Object.keys(files).find((f) => files[f].file);
+    if (open) await explorer.openFile(open);
+    const url = new URL(location.href);
+    if (url.searchParams.get('template') !== name) {
+      url.searchParams.set('template', name);
+      history.replaceState(null, '', url);
+    }
+    if (!tabs.length) await newTab();
+    // Run the template's start command in the first terminal.
+    if (t.command) await runInFirstTab(t.command);
   } catch (e) {
     console.error(e);
-    return status(`could not load template "${name}": ${e.message}`);
+    status(`switching to ${label} failed: ${e.message}`);
+    clearPreview(`Switching to ${label} failed: ${e.message}`);
+  } finally {
+    switching = false;
+    $('load').disabled = $('template').disabled = false;
   }
-  editor.closeAll();
-  explorer.reset();
-  await wc.fs.rm('.', { recursive: true, force: true }).catch(() => {});
-  await wc.fs.mkdir('.', { recursive: true });
-  await wc.mount(files);
-  await explorer.render();
-  status(`loaded ${t.label ?? name}`, true);
-  const open = t.open ?? ['package.json', 'README.md'].find((f) => f in files) ?? Object.keys(files).find((f) => files[f].file);
-  if (open) await explorer.openFile(open);
-  const url = new URL(location.href);
-  if (url.searchParams.get('template') !== name) {
-    url.searchParams.set('template', name);
-    history.replaceState(null, '', url);
-  }
-  // Run the template's start command in the first terminal (stopping a previous server).
-  if (t.command) await runInFirstTab(t.command);
 }
 
 $('load').onclick = () => loadTemplate($('template').value);
@@ -115,7 +231,7 @@ const initial = requested in templates ? requested : 'express' in templates ? 'e
 $('template').value = initial;
 await loadTemplate(initial);
 setInterval(() => {
-  if (document.visibilityState !== 'visible') return;
+  if (document.visibilityState !== 'visible' || switching) return;
   explorer.render();
   editor.syncAll();
 }, 4000);

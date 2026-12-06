@@ -203,7 +203,10 @@ export function setupStdio(init) {
     }
   });
   on('signal', (m) => {
-    process.emit(m.signal, m.signal);
+    if (process.listenerCount(m.signal) > 0) process.emit(m.signal, m.signal);
+    // The last handler went away while the signal was in flight: apply the default action
+    // (terminate) like Node would; process.kill() syncs the handler list with the kernel first.
+    else if (m.signal !== 'SIGWINCH') process.kill(process.pid, m.signal);
   });
   return { stdout, stderr, getStdin };
 }

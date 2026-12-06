@@ -5,6 +5,7 @@
 //   source         — where the files come from (shown as the option's tooltip)
 //   open           — file opened in the editor
 //   command        — typed into the first terminal after mounting
+//   server         — false when the command starts no web server (the preview says so)
 //   test           — used by tests/e2e/templates.mjs: { port, expect } where `expect` is text the
 //                    rendered preview must contain
 // The build (scripts/build.mjs) packs every templates/<key>/ directory into
@@ -13,17 +14,13 @@
 
 export const templates = {
   // ------------------------------------------------------------------ full-stack
-  next: {
-    label: 'Next.js',
+  astro: {
+    label: 'Astro',
     group: 'Full-stack',
-    // changes: webpack instead of Turbopack (no WebAssembly build), so Tailwind runs through
-    // @tailwindcss/postcss (create-next-app's own app-tw template) instead of @tailwindcss/turbopack;
-    // next.config.mjs instead of next.config.ts, which Next compiles to CommonJS with SWC and the
-    // WebAssembly build of SWC does not do that module transform
-    source: 'npx create-next-app@16 --yes',
-    open: 'app/page.tsx',
+    source: 'npm create astro@latest -- --template basics',
+    open: 'src/pages/index.astro',
     command: 'npm install && npm run dev',
-    test: { port: 3000, expect: 'To get started, edit the' },
+    test: { port: 4321, expect: 'To get started, open the' },
   },
   nuxt: {
     label: 'Nuxt',
@@ -41,13 +38,18 @@ export const templates = {
     command: 'npm install && npm run dev',
     test: { port: 5173, expect: 'SvelteKit app' },
   },
-  astro: {
-    label: 'Astro',
+  next: {
+    label: 'Next.js',
     group: 'Full-stack',
-    source: 'npm create astro@latest -- --template basics',
-    open: 'src/pages/index.astro',
+    // changes: webpack instead of Turbopack (no WebAssembly build); Tailwind CSS 3 (pure-JS PostCSS
+    // plugin, tailwind.config.mjs) instead of 4, whose @tailwindcss/postcss needs lightningcss, a
+    // native Node addon (.node) with no WASI build; next.config.mjs instead of next.config.ts,
+    // which Next compiles to CommonJS with SWC and the WebAssembly build of SWC does not do that
+    // module transform
+    source: 'npx create-next-app@16 --yes',
+    open: 'app/page.tsx',
     command: 'npm install && npm run dev',
-    test: { port: 4321, expect: 'To get started, open the' },
+    test: { port: 3000, expect: 'To get started, edit the' },
   },
 
   // ------------------------------------------------------------------ frontend (Vite)
@@ -86,7 +88,9 @@ export const templates = {
   tailwind: {
     label: 'Tailwind CSS',
     group: 'Frontend (Vite)',
-    source: 'Vite + @tailwindcss/vite (tailwindcss.com/docs/installation/using-vite)',
+    // Vite 7 + Tailwind CSS 3 (PostCSS): Vite 8 and Tailwind CSS 4 both depend on lightningcss,
+    // a native Node addon (.node) with no WASI build
+    source: 'Vite 7 + Tailwind CSS 3 (v3.tailwindcss.com/docs/guides/vite)',
     open: 'index.html',
     command: 'npm install && npm run dev',
     test: { port: 5173, expect: 'Hello from Tailwind' },
@@ -144,6 +148,7 @@ export const templates = {
     group: 'Node.js',
     open: 'index.mjs',
     command: 'node index.mjs',
+    server: false,
   },
 };
 

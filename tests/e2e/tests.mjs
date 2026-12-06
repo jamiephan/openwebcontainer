@@ -233,6 +233,28 @@ export const tests = [
     },
   },
   {
+    // union (http-server's response wrapper) replaces res._renderHeaders with a function that
+    // calls the original without arguments; the status line must survive that.
+    name: 'http server: response head survives a patched _renderHeaders (http-server/union)',
+    async fn(page) {
+      const r = await run(page, 'node', [
+        '-e',
+        `const http = require('http'), net = require('net');
+         const srv = http.createServer((req, res) => {
+           const orig = res._renderHeaders;
+           res._renderHeaders = function () { return orig.call(res); };
+           res.setHeader('content-type', 'text/plain');
+           res.end('ok');
+         }).listen(0, () => {
+           const s = net.connect(srv.address().port, '127.0.0.1', () => s.write('GET / HTTP/1.1\\r\\nHost: x\\r\\nConnection: close\\r\\n\\r\\n'));
+           let b = ''; s.on('data', (d) => (b += d)); s.on('end', () => { console.log(b.split('\\r\\n')[0]); srv.close(); });
+         });`,
+      ]);
+      assert.equal(r.code, 0, r.out);
+      assert.equal(r.out, 'HTTP/1.1 200 OK\n');
+    },
+  },
+  {
     name: 'http server: preview through Service Worker + in-container fetch',
     timeout: 30000,
     async fn(page) {
@@ -312,6 +334,42 @@ export const tests = [
       });
       assert.match(out, /hi from tty\r\n/);
       assert.match(out.replace(/\x1b\[[0-9;]*m/g, ''), /true 80\r\n/);
+    },
+  },
+  {
+    // ^C must stop the whole foreground job: a script (`npm run dev` -> `sh -c vite`) and a
+    // process that cleans up in a `once('SIGINT')` handler and then re-raises it, as Vite does.
+    name: 'ctrl+c stops scripts and processes that re-raise SIGINT',
+    timeout: 30000,
+    async fn(page) {
+      await mount(page, {
+        'reraise.js': file(`process.once('SIGINT', () => { console.log('cleanup'); process.kill(process.pid, 'SIGINT'); });
+          setInterval(() => {}, 1000); console.log('running');`),
+      });
+      const r = await page.evaluate(async () => {
+        const p = await window.wc.spawn('jsh', { terminal: { cols: 80, rows: 24 } });
+        let out = '';
+        p.output.pipeTo(new WritableStream({ write: (d) => (out += d) }));
+        const w = p.input.getWriter();
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const others = () => window.wc.stats().processes.map((x) => x.argv.join(' ')).filter((a) => a.includes('reraise') || a === 'cat');
+        const results = [];
+        for (const cmd of ['sh -c "node reraise.js"', 'node reraise.js | cat']) {
+          await w.write(cmd + '\r');
+          for (let i = 0; i < 50 && !out.endsWith('running\r\n'); i++) await wait(100);
+          const before = others();
+          await w.write('\x03');
+          await wait(800);
+          results.push({ cmd, before, after: others() });
+          out = '';
+        }
+        p.kill();
+        return results;
+      });
+      for (const { cmd, before, after } of r) {
+        assert.ok(before.length >= 1, `${cmd}: nothing started`);
+        assert.deepEqual(after, [], `${cmd}: still running after ^C`);
+      }
     },
   },
   {

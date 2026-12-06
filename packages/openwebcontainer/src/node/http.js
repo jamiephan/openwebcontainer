@@ -388,7 +388,18 @@ export class OutgoingMessage extends LegacyStream {
     if (!this._header) this._implicitHeader();
     this._flushHead();
   }
-  _renderHeaders(firstLine, extra) {
+  /**
+   * Node's (internal, but monkey-patched in the wild) `_renderHeaders()`: the headers to be sent,
+   * as an object. `union` (used by http-server) wraps it and calls the original without
+   * arguments, so our own head serialisation must not live under this name.
+   */
+  _renderHeaders() {
+    if (this._header) throw codeErr(Error, 'ERR_HTTP_HEADERS_SENT', 'Cannot render headers after they are sent to the client');
+    const o = {};
+    for (const k in this._hdrs) o[k] = this._hdrs[k][1];
+    return o;
+  }
+  _serializeHead(firstLine, extra) {
     let s = firstLine + CRLF;
     const all = { ...this._hdrs, ...extra };
     for (const k in all) {
@@ -418,7 +429,7 @@ export class OutgoingMessage extends LegacyStream {
         extra.connection = ['Connection', 'close'];
       }
     }
-    this._header = this._renderHeaders(firstLine, extra);
+    this._header = this._serializeHead(firstLine, extra);
   }
   _flushHead() {
     if (this._header && !this._headSent) {
