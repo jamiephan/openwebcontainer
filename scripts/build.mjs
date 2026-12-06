@@ -54,7 +54,28 @@ console.log('▶ demo site → dist/web');
 rmSync(web, { recursive: true, force: true });
 mkdirSync(web, { recursive: true });
 cpSync(dist, web, { recursive: true });
-await build({ ...common, entryPoints: [path.join(root, 'examples/demo/main.js')], format: 'esm', outfile: path.join(web, 'demo.js'), external: ['./openwebcontainer.js'], loader: { '.css': 'css' } });
+// demo.js + demo.css (Monaco's styles and the codicon font) + Monaco's language workers, all
+// self-hosted: the page is cross-origin isolated (COEP require-corp), so nothing comes from a CDN.
+const monacoEsm = path.join(root, 'node_modules/monaco-editor/esm/vs');
+const monacoWorkers = {
+  'editor.worker': 'editor/editor.worker.js',
+  'json.worker': 'language/json/json.worker.js',
+  'css.worker': 'language/css/css.worker.js',
+  'html.worker': 'language/html/html.worker.js',
+  'ts.worker': 'language/typescript/ts.worker.js',
+};
+await build({
+  ...common,
+  entryPoints: [
+    { in: path.join(root, 'examples/demo/main.js'), out: 'demo' },
+    ...Object.entries(monacoWorkers).map(([out, src]) => ({ in: path.join(monacoEsm, src), out: `monaco/${out}` })),
+  ],
+  format: 'esm',
+  outdir: web,
+  assetNames: 'assets/[name]-[hash]',
+  external: ['./openwebcontainer.js'],
+  loader: { '.css': 'css', '.ttf': 'file' },
+});
 for (const f of ['index.html', 'style.css', 'favicon.svg']) {
   if (existsSync(path.join(root, 'examples/demo', f))) cpSync(path.join(root, 'examples/demo', f), path.join(web, f));
 }
@@ -72,5 +93,6 @@ writeFileSync(
   Cache-Control: no-cache
 `,
 );
-const sizes = ['openwebcontainer.js', 'owc-runtime.js', 'owc-sw.js', 'owc_wasm_bg.wasm'].map((f) => `${f} ${(readFileSync(path.join(dist, f)).length / 1024).toFixed(0)} KiB`);
-console.log('✔ built:', sizes.join(', '));
+const kib = (files) => files.map((f) => `${f} ${(readFileSync(path.join(web, f)).length / 1024).toFixed(0)} KiB`).join(', ');
+console.log('✔ built:', kib(['openwebcontainer.js', 'owc-runtime.js', 'owc-sw.js', 'owc_wasm_bg.wasm']));
+console.log('✔ demo:', kib(['demo.js', 'demo.css', ...Object.keys(monacoWorkers).map((w) => `monaco/${w}.js`)]));
