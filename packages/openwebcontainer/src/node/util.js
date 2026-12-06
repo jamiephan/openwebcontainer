@@ -7,7 +7,10 @@ import {
   customInspectSymbol,
 } from './_inspect.js';
 import types from './util-types.js';
-import { isDeepStrictEqual as _isDeepStrictEqual } from './_comparisons.js';
+import { isDeepStrictEqual as _isDeepStrictEqual, isPartialStrictEqual as _isPartialStrictEqual } from './_comparisons.js';
+import { debounce, throttle } from './_debounce_throttle.js';
+import { myersDiff } from './assert.js';
+import os from './os.js';
 import { MIMEType, MIMEParams } from './_mime.js';
 
 const proc = () => globalThis.process;
@@ -123,7 +126,8 @@ const validateArray = (v, name) => { if (!Array.isArray(v)) throw invalidArgType
 export const codes = { invalidArgType, invalidArgValue, outOfRange };
 
 // ---------------------------------------------------------------------------
-// Legacy type checks
+// Legacy type checks. Node 23 removed util.isBoolean() & co. (DEP0044–DEP0058) from the public
+// object; they stay as named exports for internal use. util.isArray remains (deprecated).
 export function isArray(arg) { return Array.isArray(arg); }
 export function isBoolean(arg) { return typeof arg === 'boolean'; }
 export function isNull(arg) { return arg === null; }
@@ -152,9 +156,41 @@ export function isBuffer(b) {
   return typeof C === 'function' && C.name === 'Buffer' && typeof C.isBuffer === 'function' && C.isBuffer(b) === true;
 }
 
-export function isDeepStrictEqual(a, b) {
-  return _isDeepStrictEqual(a, b);
+export function isDeepStrictEqual(a, b, skipPrototype) {
+  return _isDeepStrictEqual(a, b, skipPrototype);
 }
+
+/** Node 26: `assert.partialDeepStrictEqual` semantics as a predicate. */
+export function isPartialDeepStrictEqual(a, b) {
+  return _isPartialStrictEqual(a, b);
+}
+
+export function markPromiseAsHandled(promise) {
+  if (!types.isPromise(promise)) throw invalidArgType('promise', 'Promise', promise);
+  promise.then(undefined, () => {});
+}
+
+/** 128 + signal number, the shell convention for a process killed by `signalCode`. */
+export function convertProcessSignalToExitCode(signalCode) {
+  const signals = os.constants.signals;
+  if (!Object.prototype.hasOwnProperty.call(signals, signalCode)) {
+    throw nodeError(TypeError, 'ERR_INVALID_ARG_VALUE', `The argument 'signalCode' must be one of: ${Object.keys(signals).map((s) => `'${s}'`).join(', ')}. Received ${inspect(signalCode)}`);
+  }
+  return 128 + signals[signalCode];
+}
+
+/** util.diff(actual, expected): Myers diff of two strings or string arrays (Node 22.15+). */
+export function diff(actual, expected) {
+  if (actual === expected) return [];
+  for (const [v, name] of [[actual, 'actual'], [expected, 'expected']]) {
+    if (Array.isArray(v)) {
+      v.forEach((x, i) => { if (typeof x !== 'string') throw invalidArgType(`${name}[${i}]`, 'string', x); });
+    } else validateString(v, name);
+  }
+  return myersDiff(actual, expected).reverse();
+}
+
+export { debounce, throttle };
 
 // ---------------------------------------------------------------------------
 export function inherits(ctor, superCtor) {
@@ -875,7 +911,6 @@ export function getCallSites(frameCount = 10, options) {
   }
   return frames;
 }
-export const getCallSite = getCallSites;
 
 export function setTraceSigInt() {}
 
@@ -897,7 +932,6 @@ const util = {
   format,
   styleText,
   formatWithOptions,
-  getCallSite,
   getCallSites,
   getSystemErrorMap,
   getSystemErrorName,
@@ -905,22 +939,13 @@ const util = {
   inherits,
   inspect,
   isArray,
-  isBoolean,
-  isBuffer,
   isDeepStrictEqual,
-  isNull,
-  isNullOrUndefined,
-  isNumber,
-  isString,
-  isSymbol,
-  isUndefined,
-  isRegExp,
-  isObject,
-  isDate,
-  isError,
-  isFunction,
-  isPrimitive,
-  log,
+  isPartialDeepStrictEqual,
+  markPromiseAsHandled,
+  convertProcessSignalToExitCode,
+  debounce,
+  throttle,
+  diff,
   promisify,
   stripVTControlCharacters,
   toUSVString,

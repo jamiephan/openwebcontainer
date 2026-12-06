@@ -50,11 +50,21 @@ export const suite = describe;
 test.skip = (n, o, f) => add('test', n, { ...(typeof o === 'object' ? o : {}), skip: true }, typeof o === 'function' ? o : f);
 test.todo = (n, o, f) => add('test', n, { ...(typeof o === 'object' ? o : {}), todo: true }, typeof o === 'function' ? o : f);
 test.only = test;
+// Node 26: passes when the test fails, fails when it passes.
+test.expectFailure = (n, o, f) => add('test', n, { ...(typeof o === 'object' ? o : {}), expectFailure: true }, typeof o === 'function' ? o : f);
 describe.skip = (n, o, f) => add('suite', n, { skip: true }, typeof o === 'function' ? o : f);
 describe.only = describe;
 it.skip = test.skip;
 it.todo = test.todo;
 it.only = test;
+it.expectFailure = test.expectFailure;
+export const expectFailure = test.expectFailure;
+
+/** Node 26: the context of the test currently running (undefined outside tests). */
+let activeContext;
+export function getTestContext() {
+  return activeContext;
+}
 
 export const before = (fn) => current.before.push(fn);
 export const after = (fn) => current.after.push(fn);
@@ -107,6 +117,12 @@ async function runNode(node, depth) {
     mock,
     assert: globalThis.__owc_builtin?.('assert'),
   };
+  const expectFailure = !!node.opts.expectFailure;
+  const suffix = expectFailure ? ` ${gray('# EXPECTED FAILURE')}` : '';
+  const prevContext = activeContext;
+  activeContext = ctx;
+  let error;
+  let failed = false;
   try {
     for (const h of hooks(node.parent, 'beforeEach')) await h(ctx);
     if (node.fn) {
@@ -117,12 +133,24 @@ async function runNode(node, depth) {
       }
     }
     for (const h of hooks(node.parent, 'afterEach')) await h(ctx);
-    stats.pass++;
-    process.stdout.write(`${pad}${green('✔')} ${node.name} ${gray(`(${(performance.now() - t0).toFixed(6)}ms)`)}\n`);
   } catch (e) {
+    failed = true;
+    error = e;
+  } finally {
+    activeContext = prevContext;
+  }
+  if (expectFailure) {
+    failed = !failed;
+    error = failed ? 'test was expected to fail but passed' : undefined;
+  }
+  const time = gray(`(${(performance.now() - t0).toFixed(6)}ms)`);
+  if (!failed) {
+    stats.pass++;
+    process.stdout.write(`${pad}${green('✔')} ${node.name} ${time}${suffix}\n`);
+  } else {
     stats.fail++;
-    process.stdout.write(`${pad}${red('✖')} ${node.name} ${gray(`(${(performance.now() - t0).toFixed(6)}ms)`)}\n`);
-    process.stdout.write(util.inspect(e, { colors: !!process.stdout.isTTY }).replace(/^/gm, pad + '  ') + '\n');
+    process.stdout.write(`${pad}${red('✖')} ${node.name} ${time}${suffix}\n`);
+    process.stdout.write(util.inspect(error, { colors: !!process.stdout.isTTY }).replace(/^/gm, pad + '  ') + '\n');
   }
 }
 
@@ -203,6 +231,7 @@ test.after = after;
 test.beforeEach = beforeEach;
 test.afterEach = afterEach;
 test.mock = mock;
+test.getTestContext = getTestContext;
 test.run = run_;
 export { run_ as run };
 export default test;

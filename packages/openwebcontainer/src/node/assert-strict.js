@@ -23,7 +23,6 @@ export const {
   doesNotReject,
   ifError,
   AssertionError,
-  CallTracker,
   Assert,
 } = strict;
 export { strict };

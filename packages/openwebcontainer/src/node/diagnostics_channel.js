@@ -85,6 +85,14 @@ export class Channel {
     }
   }
 
+  /**
+   * Node 26: enter every bound store (through its transform), publish `data`, and return a scope
+   * that restores the stores when disposed (`using scope = channel.withStoreScope(data)`).
+   */
+  withStoreScope(data) {
+    return new RunStoresScope(this, data);
+  }
+
   runStores(data, fn, thisArg, ...args) {
     if (this._stores.size === 0) {
       if (this._subscribers.length > 0) this.publish(data);
@@ -135,6 +143,104 @@ const traceEvents = ['start', 'end', 'asyncStart', 'asyncEnd', 'error'];
 
 function assertChannel(value, name) {
   if (!(value instanceof Channel)) throw invalidArgType(name, 'an instance of Channel', value);
+}
+
+// ---------------------------------------------------------------- scopes (Node 26)
+class RunStoresScope {
+  #scopes = [];
+
+  constructor(activeChannel, data) {
+    for (const [store, transform] of activeChannel._stores) {
+      let value = data;
+      if (transform) {
+        try {
+          value = transform(data);
+        } catch (err) {
+          reportError(err);
+          continue;
+        }
+      }
+      this.#scopes.push(store.withScope(value));
+    }
+    activeChannel.publish(data);
+  }
+
+  [Symbol.dispose]() {
+    const scopes = this.#scopes;
+    this.#scopes = [];
+    for (let i = scopes.length - 1; i >= 0; i--) scopes[i][Symbol.dispose]();
+  }
+}
+
+function channelFromMap(nameOrChannels, name, className) {
+  if (typeof nameOrChannels === 'string') return channel(`tracing:${nameOrChannels}:${name}`);
+  if (typeof nameOrChannels === 'object' && nameOrChannels !== null) {
+    const ch = nameOrChannels[name];
+    assertChannel(ch, `nameOrChannels.${name}`);
+    return ch;
+  }
+  throw invalidArgType('nameOrChannels', `of type string or an instance of ${className} or Object`, nameOrChannels);
+}
+
+const boundedEvents = ['start', 'end'];
+
+class BoundedChannelScope {
+  #context;
+  #end;
+  #scope;
+
+  constructor(bounded, context) {
+    if (!bounded.hasSubscribers) return;
+    this.#context = context;
+    this.#end = bounded.end;
+    this.#scope = new RunStoresScope(bounded.start, context);
+  }
+
+  [Symbol.dispose]() {
+    if (!this.#scope) return;
+    this.#end.publish(this.#context);
+    this.#scope[Symbol.dispose]();
+    this.#scope = undefined;
+  }
+}
+
+/** Node 26: a start/end channel pair; `run()`/`withScope()` publish around a synchronous call. */
+export class BoundedChannel {
+  constructor(nameOrChannels) {
+    for (const e of boundedEvents) Object.defineProperty(this, e, { value: channelFromMap(nameOrChannels, e, 'BoundedChannel') });
+  }
+
+  get hasSubscribers() {
+    return this.start?.hasSubscribers || this.end?.hasSubscribers;
+  }
+
+  subscribe(handlers) {
+    for (const e of boundedEvents) if (handlers[e]) this[e]?.subscribe(handlers[e]);
+  }
+
+  unsubscribe(handlers) {
+    let done = true;
+    for (const e of boundedEvents) if (handlers[e] && !this[e]?.unsubscribe(handlers[e])) done = false;
+    return done;
+  }
+
+  withScope(context = {}) {
+    return new BoundedChannelScope(this, context);
+  }
+
+  run(context, fn, thisArg, ...args) {
+    context ??= {};
+    const scope = this.withScope(context);
+    try {
+      return Reflect.apply(fn, thisArg, args);
+    } finally {
+      scope[Symbol.dispose]();
+    }
+  }
+}
+
+export function boundedChannel(nameOrChannels) {
+  return new BoundedChannel(nameOrChannels);
 }
 
 export class TracingChannel {
@@ -274,5 +380,7 @@ export default {
   subscribe,
   unsubscribe,
   tracingChannel,
+  boundedChannel,
   Channel,
+  BoundedChannel,
 };

@@ -112,6 +112,33 @@ export const getDefaultHighWaterMark = Stream.getDefaultHighWaterMark;
 export const setDefaultHighWaterMark = Stream.setDefaultHighWaterMark;
 export const promises = streamPromises;
 
+/** stream.duplexPair([options]) (Node 22.6+): two connected Duplex sides. */
+export function duplexPair(options) {
+  const sides = [];
+  const make = (i) =>
+    new Duplex({
+      ...options,
+      read() {
+        // The other side wrote while we were full: let it continue.
+        const cb = this._owcResume;
+        this._owcResume = null;
+        cb?.();
+      },
+      write(chunk, encoding, cb) {
+        const other = sides[1 - i];
+        if (other.push(chunk, encoding)) cb();
+        else other._owcResume = cb;
+      },
+      final(cb) {
+        sides[1 - i].push(null);
+        cb();
+      },
+    });
+  sides.push(make(0), make(1));
+  return sides;
+}
+Stream.duplexPair = duplexPair;
+
 // stream/web
 export const web = {
   ReadableStream: globalThis.ReadableStream,
@@ -119,6 +146,7 @@ export const web = {
   TransformStream: globalThis.TransformStream,
   ReadableStreamDefaultReader: globalThis.ReadableStreamDefaultReader,
   ReadableStreamBYOBReader: globalThis.ReadableStreamBYOBReader,
+  ReadableStreamBYOBRequest: globalThis.ReadableStreamBYOBRequest,
   ReadableByteStreamController: globalThis.ReadableByteStreamController,
   ReadableStreamDefaultController: globalThis.ReadableStreamDefaultController,
   WritableStreamDefaultWriter: globalThis.WritableStreamDefaultWriter,
@@ -147,6 +175,11 @@ export const consumers = {
     return new Blob([await collect(s)]);
   },
   buffer: collect,
+  /** Node 25+: the stream's contents as a Uint8Array. */
+  async bytes(s) {
+    const b = await collect(s);
+    return new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
+  },
   async json(s) {
     return JSON.parse((await collect(s)).toString('utf8'));
   },

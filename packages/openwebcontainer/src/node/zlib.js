@@ -235,7 +235,25 @@ export function crc32(data, value = 0) {
   return ~crc >>> 0;
 }
 
+let crc32cTable;
+/** CRC-32C (Castagnoli), Node 26; `value` continues a previous checksum like crc32(). */
+export function crc32c(data, value = 0) {
+  if (!crc32cTable) {
+    crc32cTable = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0x82f63b78 ^ (c >>> 1) : c >>> 1;
+      crc32cTable[n] = c >>> 0;
+    }
+  }
+  let crc = ~value >>> 0;
+  const b = input(data);
+  for (let i = 0; i < b.length; i++) crc = crc32cTable[(crc ^ b[i]) & 0xff] ^ (crc >>> 8);
+  return ~crc >>> 0;
+}
+
 const zlib = {
+  crc32c,
   constants, Deflate, Inflate, Gzip, Gunzip, DeflateRaw, InflateRaw, Unzip, BrotliCompress, BrotliDecompress,
   createDeflate, createInflate, createGzip, createGunzip, createDeflateRaw, createInflateRaw, createUnzip,
   createBrotliCompress, createBrotliDecompress, deflateSync, inflateSync, gzipSync, gunzipSync, deflateRawSync,

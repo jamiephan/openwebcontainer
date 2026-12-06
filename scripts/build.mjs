@@ -49,6 +49,8 @@ await Promise.all([
   build({ ...common, keepNames: false, entryPoints: [path.join(pkg, 'src/sw.js')], format: 'iife', outfile: path.join(dist, 'owc-sw.js') }),
 ]);
 cpSync(path.join(pkg, 'wasm/owc_wasm_bg.wasm'), path.join(dist, 'owc_wasm_bg.wasm'));
+// node:sqlite: the official SQLite build, loaded by processes on first use (see src/node/_sqlite_wasm.js).
+cpSync(path.join(root, 'node_modules/@sqlite.org/sqlite-wasm/dist/sqlite3.wasm'), path.join(dist, 'owc-sqlite3.wasm'));
 cpSync(path.join(pkg, 'src/index.d.ts'), path.join(dist, 'index.d.ts'));
 
 console.log('▶ demo site → dist/web');
@@ -118,6 +120,6 @@ writeFileSync(
 `,
 );
 const kib = (files) => files.map((f) => `${f} ${(readFileSync(path.join(web, f)).length / 1024).toFixed(0)} KiB`).join(', ');
-console.log('✔ built:', kib(['openwebcontainer.js', 'owc-runtime.js', 'owc-sw.js', 'owc_wasm_bg.wasm']));
+console.log('✔ built:', kib(['openwebcontainer.js', 'owc-runtime.js', 'owc-sw.js', 'owc_wasm_bg.wasm', 'owc-sqlite3.wasm']));
 console.log('✔ demo:', kib(['demo.js', 'demo.css', ...Object.keys(monacoWorkers).map((w) => `monaco/${w}.js`)]));
 console.log(`✔ ${templateKeys.length} templates, examples: ${examples.join(', ')}`);

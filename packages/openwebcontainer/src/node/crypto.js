@@ -135,11 +135,121 @@ export function randomBytes(n, cb) {
   }
   return b;
 }
-export const pseudoRandomBytes = randomBytes;
-export const prng = randomBytes;
-export const rng = randomBytes;
+// crypto.pseudoRandomBytes/prng/rng were removed in Node 24 (DEP0115).
 export function randomUUID() {
   return web.randomUUID();
+}
+
+/** RFC 9562 version 7 UUID: 48-bit Unix ms timestamp, then random bits (Node 25.2+). */
+export function randomUUIDv7() {
+  const b = new Uint8Array(16);
+  web.getRandomValues(b);
+  let ms = Date.now();
+  for (let i = 5; i >= 0; i--) {
+    b[i] = ms % 256;
+    ms = Math.floor(ms / 256);
+  }
+  b[6] = (b[6] & 0x0f) | 0x70;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+// ---------------------------------------------------------------- primes (BigInt Miller-Rabin)
+function toBigInt(candidate) {
+  if (typeof candidate === 'bigint') return candidate;
+  if (candidate instanceof ArrayBuffer || ArrayBuffer.isView(candidate)) {
+    const u = candidate instanceof ArrayBuffer ? new Uint8Array(candidate) : new Uint8Array(candidate.buffer, candidate.byteOffset, candidate.byteLength);
+    let v = 0n;
+    for (const x of u) v = (v << 8n) | BigInt(x);
+    return v;
+  }
+  throw Object.assign(new TypeError('The "candidate" argument must be an instance of ArrayBuffer, Buffer, TypedArray, DataView, or bigint.'), { code: 'ERR_INVALID_ARG_TYPE' });
+}
+function modPow(b, e, m) {
+  let r = 1n;
+  b %= m;
+  while (e > 0n) {
+    if (e & 1n) r = (r * b) % m;
+    e >>= 1n;
+    b = (b * b) % m;
+  }
+  return r;
+}
+function randomBelow(n) {
+  const len = Math.ceil(n.toString(16).length / 2) + 8;
+  return toBigInt(randomBytes(len)) % n;
+}
+const SMALL_PRIMES = [2n, 3n, 5n, 7n, 11n, 13n, 17n, 19n, 23n, 29n, 31n, 37n, 41n, 43n, 47n];
+function isProbablePrime(n, checks = 0) {
+  if (n < 2n) return false;
+  for (const p of SMALL_PRIMES) {
+    if (n === p) return true;
+    if (n % p === 0n) return false;
+  }
+  let d = n - 1n;
+  let s = 0;
+  while ((d & 1n) === 0n) {
+    d >>= 1n;
+    s++;
+  }
+  const rounds = checks > 0 ? checks : 40;
+  outer: for (let i = 0; i < rounds; i++) {
+    const a = 2n + randomBelow(n - 3n);
+    let x = modPow(a, d, n);
+    if (x === 1n || x === n - 1n) continue;
+    for (let r = 1; r < s; r++) {
+      x = (x * x) % n;
+      if (x === n - 1n) continue outer;
+    }
+    return false;
+  }
+  return true;
+}
+export function checkPrimeSync(candidate, options = {}) {
+  return isProbablePrime(toBigInt(candidate), options?.checks ?? 0);
+}
+export function checkPrime(candidate, options, cb) {
+  if (typeof options === 'function') [cb, options] = [options, {}];
+  let r;
+  try {
+    r = checkPrimeSync(candidate, options);
+  } catch (e) {
+    return process.nextTick(cb, e);
+  }
+  process.nextTick(cb, null, r);
+}
+export function generatePrimeSync(size, options = {}) {
+  if (!Number.isInteger(size) || size < 1) throw Object.assign(new RangeError(`The value of "size" is out of range. It must be >= 1 && <= 2147483647. Received ${size}`), { code: 'ERR_OUT_OF_RANGE' });
+  const { safe = false, bigint = false } = options ?? {};
+  const add = options?.add !== undefined ? toBigInt(options.add) : null;
+  const rem = options?.rem !== undefined ? toBigInt(options.rem) : null;
+  const top = 1n << BigInt(size - 1);
+  const mask = (1n << BigInt(size)) - 1n;
+  for (;;) {
+    let p = (toBigInt(randomBytes(Math.ceil(size / 8))) & mask) | top | 1n;
+    if (size === 1) p = 1n;
+    if (add !== null) p = p - (p % add) + (rem ?? (safe ? 3n : 1n));
+    if (p > mask || p < 2n) continue;
+    if (!isProbablePrime(p)) continue;
+    if (safe && !isProbablePrime((p - 1n) >> 1n)) continue;
+    if (bigint) return p;
+    let hex = p.toString(16);
+    if (hex.length % 2) hex = '0' + hex;
+    const out = new Uint8Array(hex.length / 2);
+    for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+    return out.buffer;
+  }
+}
+export function generatePrime(size, options, cb) {
+  if (typeof options === 'function') [cb, options] = [options, {}];
+  let r;
+  try {
+    r = generatePrimeSync(size, options);
+  } catch (e) {
+    return process.nextTick(cb, e);
+  }
+  process.nextTick(cb, null, r);
 }
 export function randomInt(min, max, cb) {
   if (max === undefined || typeof max === 'function') {
@@ -259,8 +369,8 @@ export function secureHeapUsed() {
 }
 
 const crypto = {
-  Hash, Hmac, KeyObject, createHash, createHmac, hash, getHashes, getCiphers, getCurves, randomBytes, pseudoRandomBytes, prng, rng,
-  randomFill, randomFillSync, randomUUID, randomInt, getRandomValues, timingSafeEqual, pbkdf2, pbkdf2Sync, hkdf, hkdfSync,
+  Hash, Hmac, KeyObject, createHash, createHmac, hash, getHashes, getCiphers, getCurves, randomBytes,
+  randomFill, randomFillSync, randomUUID, randomUUIDv7, checkPrime, checkPrimeSync, generatePrime, generatePrimeSync, randomInt, getRandomValues, timingSafeEqual, pbkdf2, pbkdf2Sync, hkdf, hkdfSync,
   createSecretKey, createCipheriv, createDecipheriv, createSign, createVerify, sign, verify, generateKeyPair, generateKeyPairSync,
   createPrivateKey, createPublicKey, publicEncrypt, privateDecrypt, createECDH, createDiffieHellman, scrypt, scryptSync,
   webcrypto, subtle, constants, getFips, setFips, secureHeapUsed,

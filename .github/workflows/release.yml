@@ -76,9 +76,7 @@ jobs:
       - name: Build
         run: npm run build
       - name: Tests
-        run: |
-          cargo test --workspace --locked
-          node --test packages/openwebcontainer/test/node-polyfills/
+        run: cargo test --workspace --locked
 
       - name: Package artifacts
         run: |

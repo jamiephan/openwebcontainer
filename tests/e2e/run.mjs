@@ -80,7 +80,7 @@ for (const t of selected) {
       console.log(`✔ ${t.name} (${Date.now() - start}ms)${attempt ? ` — passed on retry ${attempt}` : ''}`);
       break;
     } catch (e) {
-      const detail = String(e.stack || e).split('\n').slice(0, 6).join('\n   ');
+      const detail = String(e.stack || e).split('\n').slice(0, 60).join('\n   ');
       if (attempt < retries) {
         console.log(`↻ ${t.name} failed (${Date.now() - start}ms), retrying: ${String(e.message || e).split('\n')[0]}`);
         continue;

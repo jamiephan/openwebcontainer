@@ -185,8 +185,8 @@ test('Buffer formatting matches node Buffer', () => {
   }
   const withProp = Object.assign(NpmBuffer.from('ab'), { extra: 1 });
   assert.equal(inspect(withProp), nodeUtil.inspect(Object.assign(Buffer.from('ab'), { extra: 1 })));
-  assert.equal(util.isBuffer(NpmBuffer.from('x')), true);
-  assert.equal(util.isBuffer(new Uint8Array(1)), false);
+  assert.equal(named.isBuffer(NpmBuffer.from('x')), true);
+  assert.equal(named.isBuffer(new Uint8Array(1)), false);
 });
 
 test('Promise prints as pending (engine state unavailable)', () => {
@@ -293,20 +293,22 @@ test('types match node util.types', () => {
   assert.equal(utilTypes.isProxy(new Proxy({}, {})), false);
 });
 
-test('legacy is* helpers match node', () => {
-  process.noDeprecation = true; // node 22 runtime-deprecates these; silence it
-  try {
-    const samples = [undefined, null, 0, '', 's', true, Symbol(), {}, [], () => {}, new Error(), new Date(), /r/, 1n, Buffer.from('x')];
-    for (const name of ['isArray', 'isBoolean', 'isNull', 'isNullOrUndefined', 'isNumber', 'isObject', 'isPrimitive', 'isRegExp', 'isString', 'isSymbol', 'isUndefined', 'isDate', 'isError', 'isFunction', 'isBuffer']) {
-      for (const s of samples) assert.equal(util[name](s), nodeUtil[name](s), `${name}(${String(s?.toString?.() ?? s)})`);
-    }
-  } finally {
-    process.noDeprecation = false;
-  }
+test('legacy is* helpers: removed from util in Node 23+, kept as internal named exports', () => {
+  const removed = ['isBoolean', 'isNull', 'isNullOrUndefined', 'isNumber', 'isObject', 'isPrimitive', 'isRegExp', 'isString', 'isSymbol', 'isUndefined', 'isDate', 'isError', 'isFunction', 'isBuffer', 'log', 'getCallSite'];
+  for (const name of removed) assert.equal(util[name], undefined, `util.${name} should be removed`);
+  assert.equal(util.isArray([]), true);
+  const samples = [undefined, null, 0, '', 's', true, Symbol(), {}, [], () => {}, new Error(), new Date(), /r/, 1n];
+  const expected = {
+    isBoolean: (v) => typeof v === 'boolean', isNull: (v) => v === null, isNullOrUndefined: (v) => v == null,
+    isNumber: (v) => typeof v === 'number', isString: (v) => typeof v === 'string', isSymbol: (v) => typeof v === 'symbol',
+    isUndefined: (v) => v === undefined, isObject: (v) => v !== null && typeof v === 'object', isFunction: (v) => typeof v === 'function',
+    isPrimitive: (v) => v === null || (typeof v !== 'object' && typeof v !== 'function'),
+  };
+  for (const [name, fn] of Object.entries(expected)) for (const s of samples) assert.equal(named[name](s), fn(s), name);
 });
 
 test('module shape: every node util export exists', () => {
-  const missing = Object.keys(nodeUtil).filter((k) => !(k in util) && k !== 'diff');
+  const missing = Object.keys(nodeUtil).filter((k) => !(k in util));
   assert.deepEqual(missing, []);
   for (const k of Object.keys(util)) assert.equal(named[k], util[k], `named export ${k}`);
 });

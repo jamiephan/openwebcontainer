@@ -1,0 +1,8 @@
+hi ts 6 12 a
+6 true undefined
+stack line 26:13
+42 strip
+./bad-enum.ts SyntaxError ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX TypeScript enum is not supported in strip-only mode
+./node_modules/dep/index.ts Error ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING Stripping types is currently unsupported for files under node_modules, for "./node_modules/dep/index.ts"
+"let a         = 1       ;"
+10

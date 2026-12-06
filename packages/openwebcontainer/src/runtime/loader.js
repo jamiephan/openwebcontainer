@@ -11,6 +11,7 @@ import process from './process-core.js';
 import { getBuiltin, builtinNames, isBuiltin } from './builtins.js';
 import { transformEsm } from './require-esm.js';
 import { transformCjsAwaits } from './await-transform.js';
+import { isTypeScriptFile, typeScriptMode, stripModuleTypes, stripTypeScriptTypes } from './typescript.js';
 
 const wrapper = ['(function (exports, require, module, __filename, __dirname) { ', '\n});'];
 
@@ -112,12 +113,175 @@ Module.constants = { compileCacheStatus: { FAILED: 0, ENABLED: 1, ALREADY_ENABLE
 Module.runMain = () => {};
 Module._preloadModules = () => {};
 Module._initPaths = () => {};
+Module.stripTypeScriptTypes = stripTypeScriptTypes;
+Module.flushCompileCache = () => {};
+Module.getCompileCacheDir = () => undefined;
+Module.getSourceMapsSupport = () => ({ enabled: !!process.sourceMapsEnabled, nodeModules: false, generatedCode: false });
+Module.setSourceMapsSupport = (enabled) => process.setSourceMapsEnabled(enabled);
+Module._resolveLookupPaths = (request, parent) => {
+  if (isBuiltin(request)) return null;
+  if (/^\.\.?(\/|$)/.test(request)) return [parent?.filename ? dirname(parent.filename) : process.cwd()];
+  return [...nodeModulePaths(parent?.filename ? dirname(parent.filename) : process.cwd()), ...Module.globalPaths];
+};
+Module._findPath = (request, paths = [process.cwd()]) => {
+  for (const from of paths) {
+    try {
+      const r = sys('resolve', { spec: request.startsWith('/') || /^\.\.?(\/|$)/.test(request) ? request : './' + request, from, mode: 'require' });
+      if (r.format !== 'builtin') return r.path;
+    } catch {}
+  }
+  return false;
+};
+
+/** module.findPackageJSON(specifier[, base]) (Node 23.2+): path of the governing package.json. */
+Module.findPackageJSON = function (specifier, base) {
+  const toPath = (u) => {
+    const s = String(u instanceof URL ? u.href : u);
+    return s.startsWith('file:') ? decodeURIComponent(new URL(s).pathname) : s;
+  };
+  const spec = toPath(specifier);
+  const baseDir = base !== undefined ? dirname(toPath(base)) : process.cwd();
+  const relative = /^\.\.?(\/|$)/.test(spec);
+  if (relative && base === undefined) {
+    const e = new TypeError('The "base" argument must be of type string or an instance of URL when "specifier" is relative.');
+    e.code = 'ERR_INVALID_ARG_TYPE';
+    throw e;
+  }
+  let start;
+  if (spec.startsWith('/') || relative) {
+    const p = spec.startsWith('/') ? spec : (baseDir === '/' ? '' : baseDir) + '/' + spec;
+    let st;
+    try {
+      st = sys('stat', { path: p });
+    } catch {
+      const e = new Error(`Cannot find module '${p}' imported from ${base !== undefined ? toPath(base) : process.cwd()}`);
+      e.code = 'ERR_MODULE_NOT_FOUND';
+      throw e;
+    }
+    start = (st.mode & 0o170000) === 0o040000 ? p : dirname(p);
+  } else {
+    if (isBuiltin(spec)) return undefined;
+    const r = sys('resolve', { spec, from: baseDir, mode: 'import' });
+    // A bare specifier names a package: its root package.json.
+    const m = /^(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)/.exec(r.path);
+    if (m && sys('exists', { path: m[1] + '/package.json' })) return m[1] + '/package.json';
+    start = dirname(r.path);
+  }
+  for (let d = start; ; d = dirname(d)) {
+    const pj = (d === '/' ? '' : d) + '/package.json';
+    if (sys('exists', { path: pj })) return pj;
+    if (d === '/') return undefined;
+  }
+};
+
+// ------------------------------------------------------------------ module.registerHooks
+// Synchronous resolve/load customization hooks (Node 23.5+). Applied to require() (and so to
+// CommonJS loaded from ESM); static ES module imports are resolved by the kernel and the
+// browser, so they do not pass through these hooks.
+const moduleHooks = [];
+class ModuleHooks {
+  constructor(resolve, load) {
+    this.resolve = resolve;
+    this.load = load;
+    moduleHooks.push(this);
+  }
+
+  deregister() {
+    const i = moduleHooks.indexOf(this);
+    if (i >= 0) moduleHooks.splice(i, 1);
+  }
+}
+if (Symbol.dispose) ModuleHooks.prototype[Symbol.dispose] = ModuleHooks.prototype.deregister;
+Module.registerHooks = function registerHooks(hooks) {
+  const { resolve, load } = hooks ?? {};
+  for (const [fn, name] of [[resolve, 'hooks.resolve'], [load, 'hooks.load']]) {
+    if (fn !== undefined && typeof fn !== 'function') {
+      const e = new TypeError(`The "${name}" property must be of type function. Received ${typeof fn}`);
+      e.code = 'ERR_INVALID_ARG_TYPE';
+      throw e;
+    }
+  }
+  return new ModuleHooks(resolve, load);
+};
+
+function invalidReturn(expected, name, prop, value) {
+  const e = new TypeError(`Expected ${expected} to be returned for the "${prop}" from the "${name}" hook but got ${typeof value}.`);
+  e.code = 'ERR_INVALID_RETURN_PROPERTY_VALUE';
+  return e;
+}
+
+/** Node's buildHooks: last registered runs first; a hook that skips `next` must shortCircuit. */
+function runHookChain(name, defaultStep, arg0, context) {
+  const hooks = moduleHooks.filter((h) => h[name]);
+  let lastRun = hooks.length;
+  const wrap = (index, fn, next) =>
+    function nextStep(arg, ctx) {
+      lastRun = index;
+      if (ctx && ctx !== context) Object.assign(context, ctx);
+      const result = fn(arg, context, next);
+      if (result === null || typeof result !== 'object') throw invalidReturn('an object', name, 'result', result);
+      if (lastRun > 0 && lastRun === index && !result.shortCircuit) throw invalidReturn('true', name, 'shortCircuit', result.shortCircuit);
+      return result;
+    };
+  let step = wrap(0, defaultStep);
+  hooks.forEach((h, i) => (step = wrap(i + 1, h[name], step)));
+  return step(arg0, context);
+}
+
+const fileUrlOf = (p) => 'file://' + encodePath(p);
+const pathOfUrl = (u) => (u.startsWith('file://') ? decodeURIComponent(new URL(u).pathname) : u);
+const FORMAT_OF = { commonjs: 'commonjs', module: 'module', json: 'json', wasm: 'wasm', builtin: 'builtin', addon: 'addon' };
+
+/** Resolve `request` through the registered hooks: `{ url, format }`. */
+function resolveWithHooks(request, parent) {
+  const parentURL = parent?.filename ? fileUrlOf(parent.filename) : undefined;
+  const resolved = runHookChain(
+    'resolve',
+    (spec) => {
+      if (isBuiltin(spec)) return { url: spec.startsWith('node:') ? spec : 'node:' + spec, format: 'builtin' };
+      return { url: fileUrlOf(ownResolveFilename(spec, parent, false)) };
+    },
+    request,
+    { conditions: ['require', 'node', 'node-addons'], importAttributes: {}, parentURL },
+  );
+  if (typeof resolved.url !== 'string') throw invalidReturn('a URL string', 'resolve', 'url', resolved.url);
+  return resolved;
+}
+
+/** Load a hook-resolved URL through the load hooks: `{ builtin }` or a loadSource()-shaped result. */
+function loadWithHooks(resolved) {
+  if (resolved.url.startsWith('node:') && !moduleHooks.some((h) => h.load)) return { builtin: resolved.url.slice(5) };
+  const loaded = runHookChain(
+    'load',
+    (url) => {
+      if (url.startsWith('node:')) return { format: 'builtin', source: null };
+      const l = loadSource(null, null, pathOfUrl(url));
+      return { format: l.ts ? `${l.format}-typescript` : FORMAT_OF[l.format] || l.format, source: l.source, _path: l.path };
+    },
+    resolved.url,
+    { format: resolved.format, conditions: ['require', 'node', 'node-addons'], importAttributes: {} },
+  );
+  if (loaded.format === 'builtin') return { builtin: resolved.url.replace(/^node:/, '') };
+  let source = loaded.source;
+  if (source != null && typeof source !== 'string') source = textDecoder.decode(source instanceof ArrayBuffer ? new Uint8Array(source) : source);
+  const fmt = String(loaded.format ?? 'commonjs');
+  const ts = fmt.endsWith('-typescript') || fmt === 'typescript';
+  const format = fmt.replace(/-typescript$/, '') === 'typescript' ? 'commonjs' : fmt.replace(/-typescript$/, '');
+  // Sources from hooks have not been through the kernel's CommonJS rewrite.
+  return { path: loaded._path || pathOfUrl(resolved.url), format, source, ts, hooked: true };
+}
 
 // Handlers take Node's (module, filename) signature; the loader passes the already-read source as
 // a third argument, but wrappers installed by loader hooks may call them without it.
 const kPrepared = Symbol('owc.preparedSource');
 function readSource(filename) {
-  return loadSource(null, null, filename).source;
+  const { source, ts } = loadSource(null, null, filename);
+  return ts ? prepareTypeScriptCjs(source, filename) : source;
+}
+
+/** Type-stripped TypeScript, then the CommonJS rewrite the kernel skipped for it. */
+function prepareTypeScriptCjs(source, filename) {
+  return rewriteForEval(stripModuleTypes(source, filename));
 }
 Module._extensions['.js'] = function (module, filename, source) {
   if (source === undefined) source = readSource(filename);
@@ -125,6 +289,7 @@ Module._extensions['.js'] = function (module, filename, source) {
   module._compile(source, filename);
 };
 Module._extensions['.cjs'] = Module._extensions['.js'];
+const ownJsHandler = Module._extensions['.js'];
 Module._extensions['.json'] = function (module, filename, source) {
   if (source === undefined) source = textDecoder.decode(sysRaw('readFile', { path: filename }).bin);
   try {
@@ -142,7 +307,10 @@ Module._extensions['.node'] = function () {
 function loadSource(request, parentDir, absPath) {
   const args = absPath ? { path: absPath } : { spec: request, from: parentDir };
   const { value, bin } = sysRaw('loadCjs', args);
-  return { path: value.path, format: value.format, source: value.format === 'builtin' || value.format === 'addon' ? null : textDecoder.decode(bin) };
+  const source = value.format === 'builtin' || value.format === 'addon' ? null : textDecoder.decode(bin);
+  // TypeScript (Node 26 strips types by default): the kernel returns it unmodified.
+  const ts = source !== null && !!typeScriptMode() && isTypeScriptFile(value.path);
+  return { path: value.path, format: value.format, source, ts };
 }
 
 function notFound(request, parent, err) {
@@ -182,6 +350,19 @@ function registeredExtension(filename) {
   return '.js';
 }
 
+/**
+ * A loader hook (tsx, ts-node, @swc-node/register, ...) has registered a handler for this TypeScript
+ * file's extension. The hook then owns the file: it is loaded through `Module._extensions`
+ * (CommonJS) even when it uses `import` syntax, the way tsx's hooks take over format detection in
+ * Node. OWC does not run ESM loader hooks, so the native ES module path would bypass the hook
+ * (and its extensionless `./x` resolution).
+ */
+export function typeScriptOwnedByHook(filename) {
+  if (!isTypeScriptFile(filename)) return false;
+  const ext = registeredExtension(filename);
+  return ext !== '.js' && Module._extensions[ext] !== ownJsHandler;
+}
+
 Module._load = function (request, parent, isMain, absPath) {
   if (!absPath && isBuiltin(request)) {
     const name = request.startsWith('node:') ? request.slice(5) : request;
@@ -199,6 +380,16 @@ Module._load = function (request, parent, isMain, absPath) {
     if (isBuiltin(resolved) && !resolved.startsWith('/')) return Module._load(resolved, parent, isMain);
     absPath = resolved;
   }
+  // module.registerHooks(): resolve now, load below (only when not cached).
+  let hookResolved = null;
+  if (!absPath && moduleHooks.length) {
+    hookResolved = resolveWithHooks(request, parent);
+    if (hookResolved.url.startsWith('node:') && !moduleHooks.some((h) => h.load)) {
+      const b = getBuiltin(hookResolved.url.slice(5));
+      if (b !== undefined) return b;
+    }
+    absPath = hookResolved.url.startsWith('node:') ? null : pathOfUrl(hookResolved.url);
+  }
   const parentDir = parent && parent.filename ? dirname(parent.filename) : process.cwd();
   const cacheKey = absPath ? null : parentDir + '\0' + request;
   let filename = absPath || (cacheKey && Module._pathCache[cacheKey]);
@@ -208,17 +399,24 @@ Module._load = function (request, parent, isMain, absPath) {
     return cached.exports;
   }
   let loaded;
-  try {
-    loaded = loadSource(request, parentDir, absPath);
-  } catch (e) {
-    throw notFound(request, parent, e);
+  if (hookResolved) {
+    loaded = loadWithHooks(hookResolved);
+    if (loaded.builtin !== undefined) return getBuiltin(loaded.builtin);
+  } else {
+    try {
+      loaded = loadSource(request, parentDir, absPath);
+    } catch (e) {
+      throw notFound(request, parent, e);
+    }
   }
   if (loaded.format === 'builtin') return getBuiltin(loaded.path);
   filename = loaded.path;
   if (cacheKey) Module._pathCache[cacheKey] = filename;
   const cached = Module._cache[filename];
   if (cached) return cached.exports;
-  if (loaded.format === 'module') return requireEsm(filename, loaded.source, parent);
+  if (loaded.format === 'module' && !(loaded.ts && typeScriptOwnedByHook(filename))) {
+    return requireEsm(filename, loaded.ts ? stripModuleTypes(loaded.source, filename) : loaded.source, parent);
+  }
   if (loaded.format === 'addon') process.dlopen();
   if (loaded.format === 'wasm') {
     const e = new Error(`Cannot require WebAssembly module ${filename}`);
@@ -238,7 +436,11 @@ Module._load = function (request, parent, isMain, absPath) {
   try {
     const ext = loaded.format === 'json' ? '.json' : registeredExtension(filename);
     const handler = Module._extensions[ext] || Module._extensions['.js'];
-    handler(module, filename, loaded.source);
+    let source = loaded.source;
+    // Strip types for our own handler; a loader hook (tsx, ts-node, ...) gets the file itself.
+    if (loaded.ts) source = handler === ownJsHandler || loaded.hooked ? prepareTypeScriptCjs(source, filename) : undefined;
+    else if (loaded.hooked && loaded.format === 'commonjs') source = rewriteForEval(String(source));
+    handler(module, filename, source);
     ok = true;
   } finally {
     if (!ok) delete Module._cache[filename];
@@ -431,6 +633,7 @@ export function makeMeta(meta) {
     url,
     filename: path,
     dirname: dirname(path),
+    main: mainEsmPath !== null && path === mainEsmPath,
     resolve(spec, parent) {
       if (isBuiltin(spec)) return spec.startsWith('node:') ? spec : 'node:' + spec;
       const from = parent ? referrerToDir(String(parent)) : dirname(path);
@@ -453,7 +656,10 @@ export function runMainCjs(path) {
   return Module._load(path, null, true, path);
 }
 
+let mainEsmPath = null;
 export function runMainEsm(path) {
+  // import.meta.main (Node 24.2+): true for the process' entry module (not in worker threads).
+  if (!rt.thread) mainEsmPath = path;
   return track(import(/* @vite-ignore */ fsUrl(path)));
 }
 

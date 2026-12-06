@@ -57,5 +57,27 @@ export function getCiphers() {
   return ['tls_aes_128_gcm_sha256', 'tls_aes_256_gcm_sha384', 'tls_chacha20_poly1305_sha256'];
 }
 
-const tls = { TLSSocket, connect, Server, createServer, createSecureContext, checkServerIdentity, DEFAULT_ECDH_CURVE, DEFAULT_MIN_VERSION, DEFAULT_MAX_VERSION, rootCertificates, getCiphers };
+export const DEFAULT_CIPHERS = 'TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES256-GCM-SHA384:DHE-RSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-SHA256:DHE-RSA-AES128-SHA256:ECDHE-RSA-AES256-SHA384:DHE-RSA-AES256-SHA384:ECDHE-RSA-AES256-SHA256:DHE-RSA-AES256-SHA256:HIGH:!aNULL:!eNULL:!EXPORT:!DES:!RC4:!MD5:!PSK:!SRP:!CAMELLIA';
+export const CLIENT_RENEG_LIMIT = 3;
+export const CLIENT_RENEG_WINDOW = 600;
+// TLS terminates in the browser (fetch) or the owc-proxy relay, so there is no CA store here.
+let defaultCA = null;
+export function getCACertificates(type = 'default') {
+  if (!['default', 'system', 'bundled', 'extra'].includes(type)) {
+    throw Object.assign(new TypeError("The argument 'type' must be one of: 'default', 'system', 'bundled', 'extra'. Received '" + type + "'"), { code: 'ERR_INVALID_ARG_VALUE' });
+  }
+  return type === 'default' && defaultCA ? defaultCA.slice() : rootCertificates.slice();
+}
+export function setDefaultCACertificates(certs) {
+  if (!Array.isArray(certs)) throw Object.assign(new TypeError('The "certs" argument must be an instance of Array.'), { code: 'ERR_INVALID_ARG_TYPE' });
+  defaultCA = certs.map(String);
+}
+export function getCertificateCompressionAlgorithms() {
+  return [];
+}
+
+const tls = {
+  TLSSocket, connect, Server, createServer, createSecureContext, checkServerIdentity, DEFAULT_ECDH_CURVE, DEFAULT_MIN_VERSION, DEFAULT_MAX_VERSION, rootCertificates, getCiphers,
+  DEFAULT_CIPHERS, CLIENT_RENEG_LIMIT, CLIENT_RENEG_WINDOW, getCACertificates, setDefaultCACertificates, getCertificateCompressionAlgorithms,
+};
 export default tls;

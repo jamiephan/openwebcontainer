@@ -46,7 +46,7 @@ export const tests = [
     async fn(page) {
       const r = await run(page, 'node', ['-e', 'console.log(1 + 1, process.version, typeof require)']);
       assert.equal(r.code, 0, r.out);
-      assert.match(r.out, /^2 v22\.\d+\.\d+ function/);
+      assert.match(r.out, /^2 v26\.\d+\.\d+ function/);
     },
   },
   {
@@ -145,7 +145,7 @@ export const tests = [
       r = await run(page, 'node', ['-e', 'setTimeout(()=>{ throw new Error("boom") }, 1)']);
       assert.equal(r.code, 1);
       assert.match(r.out, /Error: boom/);
-      assert.match(r.out, /Node\.js v22/);
+      assert.match(r.out, /Node\.js v26/);
       r = await run(page, 'node', ['-e', 'Promise.reject(new TypeError("nope"))']);
       assert.equal(r.code, 1);
       assert.match(r.out, /TypeError: nope/);

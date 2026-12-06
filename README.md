@@ -30,6 +30,7 @@ await wc.spawn('node', ['index.js']);
 
 - 📖 **[How WebContainers work](docs/ANALYSIS.md)** — a deep technical analysis and how each piece maps to this project
 - 🏗️ **[Architecture](docs/ARCHITECTURE.md)** — kernel, syscall protocol, module loading, networking, npm
+- ✅ **[Node.js compatibility matrix](docs/NODE_COMPAT.md)** — per-module and per-feature status against Node 26.14.0
 - ☁️ **[Proxy worker](crates/owc-proxy/README.md)** — CORS proxy, npm mirror, TCP relay on Cloudflare
 
 ## What works
@@ -38,7 +39,7 @@ await wc.spawn('node', ['index.js']);
 |---|---|
 | Kernel | In-memory POSIX VFS (symlinks, hard links, watchers, snapshots), processes as Web Workers, pipes, TTYs with line discipline, signals & job control, sync syscalls via `SharedArrayBuffer` + `Atomics` |
 | Shell (`jsh`) | pipelines, `&& \|\| ;`, redirections (`> >> < 2>&1 &>` heredocs), quoting, `$VAR ${x:-y} ${x##*/} $(…) $((…))`, globbing, `if/while/for/case`, functions, aliases, history, tab completion; ~140 coreutils and busybox-style applets in Rust (`ls cat grep find sort sed awk tr cut xargs tar gzip unzip xxd od diff timeout date …`) |
-| Node.js (v22 semantics) | CommonJS & **native ESM** (live bindings, cycles, TLA, `import.meta`), CJS↔ESM interop like Node incl. `require(esm)`, `fs` (sync/callback/promises/streams/watch), `http`/`https`/`net` (real HTTP/1.1 over virtual TCP), `child_process` (`spawn`, `exec`, `execSync`, `spawnSync`, `fork` with IPC), **`worker_threads`** (real threads, `SharedArrayBuffer`/`Atomics`, transferable ports), **`node:wasi`**, `AsyncLocalStorage` across `await`, unix domain sockets, `NODE_OPTIONS`, CommonJS loader hooks (tsx), `crypto` (hashes/HMAC/PBKDF2 in Rust), `zlib` (Rust), `util.inspect` ported from Node, `readline`, `events`, `stream`, `timers`, REPL, `node -e/-p`, `--env-file` |
+| Node.js (**v26.14.0**, [matrix](docs/NODE_COMPAT.md)) | **TypeScript type stripping** (`node app.ts`, `.mts`/`.cts`, with Node's own amaro), CommonJS & **native ESM** (live bindings, cycles, TLA, `import.meta`), CJS↔ESM interop like Node incl. `require(esm)`, `fs` (sync/callback/promises/streams/watch), `http`/`https`/`net` (real HTTP/1.1 over virtual TCP), `child_process` (`spawn`, `exec`, `execSync`, `spawnSync`, `fork` with IPC), **`worker_threads`** (real threads, `SharedArrayBuffer`/`Atomics`, transferable ports), **`node:wasi`**, `AsyncLocalStorage` across `await`, unix domain sockets, `NODE_OPTIONS`, CommonJS loader hooks (tsx) and `module.registerHooks`, `crypto` (hashes/HMAC/PBKDF2 in Rust), `zlib` (Rust), `util.inspect` ported from Node, `readline`, `events`, `stream`, `timers`, **`node:sqlite`** (official SQLite wasm build, file-backed), Web Storage, REPL, `node -e/-p`, `--env-file` |
 | npm | `npm install/ci/uninstall/run/start/test/exec/init/ls/view`, `npx`, `pnpm`/`yarn` shims; semver resolution, hoisting, peer deps, sha512 integrity, lockfile v3, `.bin` links, WASM substitutes for `esbuild`/`rollup`, napi-rs `wasm32-wasi` bindings (Rolldown, Tailwind's oxide, oxc), `lightningcss-wasm` |
 | Previews | Service Worker serves `http://<origin>/__owc/p/<id>-<port>/`; absolute paths, redirects, streaming, **WebSockets tunnelled** (Vite HMR works) |
 | Outbound | `fetch`/`http(s)` via CORS proxy; raw TCP/TLS via WebSocket relay (Rust Cloudflare Worker) |

@@ -82,6 +82,24 @@ export function sysRaw(op, args, bin) {
   return { value: json.ok, bin: rbin };
 }
 
+/**
+ * Synchronous call served by the host page instead of the kernel (work that is asynchronous
+ * there, e.g. TypeScript stripping with amaro). Same frame format and errors as sysRaw.
+ */
+export function hostSysRaw(op, args, bin) {
+  const req = encode({ op, ...args }, bin);
+  Atomics.store(rt.ctrl, 0, 1);
+  post({ t: 'hostSys', req }, [req.buffer]);
+  const { json, bin: rbin } = decode(waitResponse());
+  if (json.err) {
+    if (json.err.name !== 'SyntaxError') throw makeError(json.err);
+    const e = new SyntaxError(json.err.message);
+    if (json.err.code) e.code = json.err.code;
+    throw e;
+  }
+  return { value: json.ok, bin: rbin };
+}
+
 export function sys(op, args = {}, bin) {
   return sysRaw(op, args, bin).value;
 }
