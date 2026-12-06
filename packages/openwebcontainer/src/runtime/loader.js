@@ -12,6 +12,7 @@ import { getBuiltin, builtinNames, isBuiltin } from './builtins.js';
 import { transformEsm } from './require-esm.js';
 import { transformCjsAwaits } from './await-transform.js';
 import { isTypeScriptFile, typeScriptMode, stripModuleTypes, stripTypeScriptTypes } from './typescript.js';
+import { SourceMap } from './source-map.js';
 
 const wrapper = ['(function (exports, require, module, __filename, __dirname) { ', '\n});'];
 
@@ -107,7 +108,7 @@ Module.Module = Module;
 Module.register = () => {};
 Module.syncBuiltinESMExports = () => {};
 Module.findSourceMap = () => undefined;
-Module.SourceMap = class SourceMap {};
+Module.SourceMap = SourceMap;
 Module.enableCompileCache = () => ({ status: 0 });
 Module.constants = { compileCacheStatus: { FAILED: 0, ENABLED: 1, ALREADY_ENABLED: 2, DISABLED: 3 } };
 Module.runMain = () => {};
@@ -650,6 +651,37 @@ export function installEsmBridge() {
   globalThis.__owc_builtin = (name) => getBuiltin(name);
   globalThis.__owc_import = (referrer, spec) => importModule(spec, referrer);
   globalThis.__owc_meta = makeMeta;
+  patchFunctionConstructor();
+}
+
+// `new Function('s', 'return import(s)')` (used to keep a real dynamic import in code that
+// TypeScript compiles to CommonJS, e.g. @preact/preset-vite) would run the browser's own import():
+// give such bodies the kernel's import() rewrite. Like V8, the import resolves relative to the
+// module that created the function (found from the stack), else the working directory.
+function patchFunctionConstructor() {
+  const NativeFunction = globalThis.Function;
+  const fsBase = rt.config.origin + rt.config.vmBase + '/fs/';
+  const create = (args) => {
+    const body = args.length ? String(args[args.length - 1]) : '';
+    if (!/\bimport\s*\(/.test(body)) return null;
+    const params = args.slice(0, -1).map(String).join(',');
+    const src = `(function anonymous(${params}\n) {\n${body}\n})`;
+    const rewritten = rewriteForEval(src);
+    if (rewritten === src) return null;
+    let referrer;
+    for (const line of String(new Error().stack).split('\n').slice(1)) {
+      const m = /(?:\(|at )(\S+?)(?::\d+){1,2}\)?$/.exec(line.trim());
+      if (m && m[1].startsWith(fsBase)) {
+        referrer = m[1];
+        break;
+      }
+    }
+    return NativeFunction('__filename', 'return ' + rewritten)(referrer);
+  };
+  globalThis.Function = new Proxy(NativeFunction, {
+    apply: (target, self, args) => create(args) ?? Reflect.apply(target, self, args),
+    construct: (target, args, newTarget) => create(args) ?? Reflect.construct(target, args, newTarget),
+  });
 }
 
 export function runMainCjs(path) {
