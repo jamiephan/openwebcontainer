@@ -258,6 +258,21 @@ export const templates = {
     command: 'npm install && npm start',
     test: { port: 3000, expect: 'Hello from Koa' },
   },
+  strapi: {
+    label: 'Strapi',
+    group: 'Backend & APIs',
+    // changes: SQLite through Node's built-in node:sqlite instead of better-sqlite3, a native addon
+    // (config/database.js points Knex's better-sqlite3 client at database/node-sqlite.js; the
+    // postgres/mysql settings are gone); the admin panel is bundled with webpack (`--bundler
+    // webpack`), because Vite's React plugin needs @swc/core, which has no WebAssembly build;
+    // src/admin/webpack.config.js reads the admin router's base from the page URL, because the
+    // preview is served under a path prefix; no @strapi/plugin-cloud (Strapi Cloud deploys) and no
+    // telemetry project id in package.json
+    source: 'npx create-strapi@latest --js --use-npm --skip-db --no-example --no-git-init --no-install',
+    open: 'src/index.js',
+    command: 'npm install && npm run develop',
+    test: { port: 1337, expect: 'Welcome to Strapi!' },
+  },
   socketio: {
     label: 'Socket.IO chat',
     group: 'Backend & APIs',
