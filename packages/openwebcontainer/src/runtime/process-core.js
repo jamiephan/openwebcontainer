@@ -332,6 +332,12 @@ Object.assign(process, {
     process.reallyExit(134);
   },
   binding(name) {
+    // Only the legacy `process.binding('constants')` (used by old `tmp`, e.g. in the Prisma CLI)
+    // is provided: { os, fs, crypto, zlib, trace, internal }, as in Node.
+    if (name === 'constants') {
+      const get = (m) => process.getBuiltinModule(m).constants;
+      return { os: get('os'), fs: get('fs'), crypto: get('crypto'), zlib: get('zlib'), trace: {}, internal: {} };
+    }
     const e = new Error(`No such module: ${name}`);
     e.code = 'ERR_INVALID_MODULE';
     throw e;

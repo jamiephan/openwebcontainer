@@ -107,7 +107,7 @@ Every module in Node 26's `require('module').builtinModules` (plus the `node:`-o
 | `setUncaughtExceptionCaptureCallback`, `addUncaughtExceptionCaptureCallback`, `uncaughtException`, `unhandledRejection` | ✅ | |
 | `getBuiltinModule`, `loadEnvFile`, `finalization`, `ref`/`unref`, `setSourceMapsEnabled`/`sourceMapsEnabled` | ✅ | Source maps are not applied to stack traces. |
 | `dlopen` | ❌ | Native addons. |
-| `binding` | ❌ | Throws `ERR_INVALID_MODULE`, as Node does for unknown bindings. |
+| `binding` | 🟡 | Only the legacy `process.binding('constants')` (`{ os, fs, crypto, zlib, … }`, used by old `tmp`, e.g. in the Prisma CLI). Other names throw `ERR_INVALID_MODULE`, as Node does for unknown bindings. |
 | `report` | 🧩 | Minimal `getReport()`. |
 | `permission` | ❌ | No permission model, so it is `undefined`, as when Node runs without `--permission`. |
 | `execve` | ❌ | A worker's program image cannot be replaced; throws `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`. |
