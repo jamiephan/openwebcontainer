@@ -3,27 +3,31 @@
 This document covers how the pieces fit together. For the public API and hosting setup, see the
 [README](../README.md). For per-module Node.js status, see [NODE_COMPAT.md](NODE_COMPAT.md).
 
-```
- host page (main thread)                       process workers (one per Node process + one per thread)
-┌───────────────────────────────────────────────┐        ┌──────────────────────────────────────┐
-│ openwebcontainer.js  (public API)              │        │ owc-runtime.js (module worker)        │
-│  WebContainer.boot/spawn/mount/fs/on/export    │        │  rt.js       sync syscalls (Atomics)  │
-│  host impl: workers, SAB responses, SW bridge  │◄──────►│  loader.js   CJS require + ESM bridge │
-│  ws-bridge.js: RFC 6455 client for previews    │ post-  │  process/stdio/timers (liveness)      │
-│ ┌───────────────────────────────────────────┐  │ Message│  node/*      fs http net child_process│
-│ │ OwcKernel (Rust → WASM, owc-wasm)          │  │ + SAB  │              crypto zlib util …       │
-│ │  vfs · processes · fds/pipes/tty · signals │  │        │  owc_wasm   Hasher/Hmac/ZStream       │
-│ │  net (virtual TCP, HTTP bridge)            │  │        └──────────────────────────────────────┘
-│ │  shell (jsh) · coreutils · npm/npx         │  │                     ▲ import() of ES modules
-│ │  module resolver · module server (jsmod)   │  │                     │
-│ └───────────────────────────────────────────┘  │        ┌────────────┴─────────────────────────┐
-└───────────────────────────────▲────────────────┘        │ owc-sw.js (Service Worker, scope /)   │
-                                │ client.postMessage       │  /__owc/vm/<cid>/{fs,builtin,missing} │
-                                └──────────────────────────┤  /__owc/p/<cid>-<port>/…  previews    │
-                                                           │  preview-runtime injection, WS relay  │
-                                                           └───────────────────────────────────────┘
-                     optional, same origin or remote:  owc-proxy (Rust Cloudflare Worker)
-                     /__owc/proxy  /__owc/npm  /__owc/relay  /__owc/health   + static assets
+```mermaid
+flowchart LR
+  subgraph page["Host page (main thread)"]
+    api["<b>openwebcontainer.js</b><br/>public API: boot, spawn,<br/>mount, fs, on, export"]
+  end
+
+  subgraph kw["Kernel worker"]
+    host["<b>owc-kernel.js</b><br/>process workers, syscalls,<br/>SW requests, WS bridge"]
+    kernel["<b>OwcKernel</b> (Rust, WASM)<br/>vfs, processes, tty, net,<br/>jsh, coreutils, npm,<br/>module server"]
+    host --- kernel
+  end
+
+  subgraph procs["Process workers (one per process and thread)"]
+    rt["<b>owc-runtime.js</b><br/>sync syscalls (Atomics),<br/>CJS/ESM loader,<br/>Node builtins"]
+  end
+
+  sw["<b>owc-sw.js</b><br/>Service Worker:<br/>ES modules, previews,<br/>WebSocket relay"]
+  proxy["<b>owc-proxy</b> (optional)<br/>CORS proxy, npm mirror,<br/>TCP relay"]
+
+  api <-->|"RPC, events, output"| host
+  host <-->|"postMessage + SAB"| rt
+  rt -->|"import()"| sw
+  sw -->|"requests, forwarded<br/>to the kernel"| api
+  rt -.->|"outbound HTTP/TCP"| proxy
+  host -.->|npm| proxy
 ```
 
 ## Crates and packages
@@ -34,19 +38,31 @@ This document covers how the pieces fit together. For the public API and hosting
 | `crates/owc-jsmod` | Dependency-free JS lexer: ESM import analysis/rewriting, CJS export detection (cjs-module-lexer semantics), syntax detection. |
 | `crates/owc-wasm` | `wasm-bindgen` bindings: `OwcKernel` + `Hasher`, `Hmac`, `pbkdf2`, `ZStream`, `zlib`. |
 | `crates/owc-proxy` | Standalone Cloudflare Worker (workers-rs): CORS proxy, npm mirror, TCP relay, static hosting. |
-| `packages/openwebcontainer` | JS: public API, worker runtime, Node builtins, Service Worker. |
+| `packages/openwebcontainer` | JS: public API, kernel worker, process worker runtime, Node builtins, Service Worker. |
 | `examples/*` | Small single-purpose examples of the API (`hello-node`, `express-preview`, `terminal`, `filesystem`, `processes`, `vite-hmr`). |
 | `examples/demo` | Demo IDE (xterm.js terminal, editor, preview); framework starters in `examples/demo/templates/`. |
 | `tests/e2e` | Playwright suite run against `wrangler dev`. |
 
 ## Kernel
 
-The kernel is single-threaded and event-driven (it lives on the page's main thread, which never
-blocks). State: `Vfs`, process table, zombie exit cells, `Net`, watchers, TTYs. All embedder
+The kernel is single-threaded and event-driven. It runs in a dedicated module worker
+(`src/kernel-worker.js`, built as `owc-kernel.js`) that never blocks, so CPU-heavy kernel work
+(large `npm install`s, untarring, serving modules) does not cause jank on the page. State: `Vfs`, process table, zombie exit cells, `Net`, watchers, TTYs. All embedder
 interaction goes through the `Host` trait (`kernel/host.rs`): spawn/terminate workers, post
 messages, complete deferred syscalls, write to output sinks, emit events, stream preview HTTP,
 raw sockets, `fetch`, `sleep`, `spawn_local`, `now`. A native test host (`tests/shell_integration.rs`)
 drives the same kernel with a `LocalPool`.
+
+**Page ⇄ kernel worker.** The public API (`src/index.js`) is a thin client. Each operation
+(`fs.*`, `mount`, `export`, `spawn`, process input/kill/resize, `stats`) is a
+`{t:'call', id, m, a}` message answered by `{t:'ret', id, ok|err}`. Errors keep their
+`code`/`errno`/`syscall`/`path`. All calls travel on one channel, so they run in order. The
+kernel worker pushes `out` (output of API-spawned processes, keyed by sink), `exit` and `ev`
+messages (`port`, `watch`, `xdg-open`, `error`). The Service Worker only talks to window clients,
+so the page forwards its requests (`owc-module`, `owc-http`, `owc-ws`, `owc-ping`) to the kernel
+worker unchanged, transferring their reply `MessagePort`s. From then on the Service Worker and the
+kernel worker talk to each other directly. Process workers are nested workers of the kernel worker.
+Terminating the kernel worker (`teardown()`) therefore ends the kernel and every process at once.
 
 **Processes** are `Worker` (Node programs) or `Native` (Rust `async fn(Ctx) -> i32`: the shell, npm,
 coreutils). Native processes are `Abortable` futures, so signals cancel them; dropping a process
@@ -77,7 +93,7 @@ shared buffer are streamed in chunks (`{t:'more'}` handshake).
 |---|---|
 | fs | `stat exists access readFile writeFile readdir mkdir rmdir unlink rm rename copyFile cp symlink readlink link realpath chmod utimes truncate mkdtemp open close read write fstat ftruncate watch unwatch` |
 | modules | `resolve loadCjs registerBuiltins rewriteCjs` |
-| host (`hostSys`, answered by the host page) | `stripTypes tsMode loadAsset` |
+| host (`hostSys`, answered by the kernel worker's JS host) | `stripTypes tsMode loadAsset` |
 | process | `spawn spawnSync kill chdir signals ttyRaw ttySize ps sleep exit info` |
 | net | `listen unlisten connect` |
 
@@ -92,7 +108,7 @@ child is spawned or a watcher is added, so a server running in a worker thread (
 server, for one) receives its own connections.
 
 Deferred syscalls are what make `execSync`/`spawnSync` work: the parent worker stays blocked in
-`Atomics.wait` while the kernel (main thread) keeps running the child to completion.
+`Atomics.wait` while the kernel (in its own worker) keeps running the child to completion.
 
 ## Module loading
 
@@ -111,9 +127,9 @@ Deferred syscalls are what make `execSync`/`spawnSync` work: the parent worker s
 * Ambiguous `.js` and `.ts` (no `"type"`) are syntax-detected like Node 22.7+/26.
 * **TypeScript** (Node 26 strips types by default; `src/typescript.js`, `runtime/typescript.js`):
   `.ts`/`.mts`/`.cts` get their types stripped by amaro, Node's own stripper (SWC compiled to
-  WebAssembly). amaro is loaded on demand on the host page, from the VFS (`node_modules/amaro`) or
+  WebAssembly). amaro is loaded on demand in the kernel worker, from the VFS (`node_modules/amaro`) or
   from `typescript.amaroUrl`. `require()` asks for stripping with a **host syscall** (`hostSys`): it
-  uses the same frame and Atomics wait as `sys`, but the host page answers it asynchronously
+  uses the same frame and Atomics wait as `sys`, but the JS host answers it asynchronously
   instead of the kernel. The kernel's `loadCjs` returns TS sources untouched, so the runtime
   strips first and then applies the CommonJS rewrite. For ES modules, the host handles the Service
   Worker's request for a `.ts` file: it strips the source and passes the result to
@@ -139,7 +155,7 @@ Deferred syscalls are what make `execSync`/`spawnSync` work: the parent worker s
   provides the module's 36 POSIX/WASI imports (`openat`, `fd_read`, `fstat64`, `fcntl`, `mmap`, …)
   on top of the container's synchronous `fs`. SQLite's own `unix` VFS (set as the default, which
   enables WAL) then reads and writes real VFS files. The first database open fetches the wasm with
-  the `loadAsset` host syscall (the host caches it for the page), and the worker compiles it
+  the `loadAsset` host syscall (the host caches it for the container), and the worker compiles it
   synchronously. C callbacks (user-defined functions, authorizer, changeset conflict handlers) go
   into the module's function table through small generated wasm thunks.
 * Dynamic `import()` accepts `file:` URLs and query strings (`./config.js?t=…` gives a fresh
@@ -173,8 +189,8 @@ propagate a store (frameworks' server code is CommonJS or webpack output, which 
 
 ## Worker threads and WASI
 
-* **`worker_threads`** (`node/worker_threads.js`): `new Worker()` asks the host page to start a
-  new Web Worker running the same runtime. It is created by the page rather than nested inside
+* **`worker_threads`** (`node/worker_threads.js`): `new Worker()` asks the kernel worker to start a
+  new Web Worker running the same runtime. It is created by the kernel worker rather than nested inside
   the process' worker, so it boots even while its parent is blocked in `Atomics.wait` — which is
   how emnapi/napi-rs spawn threads synchronously. A thread shares its process' kernel state (pid,
   fds, cwd) through a syscall channel of its own, and gets its own `process.env` copy, argv,
@@ -220,12 +236,12 @@ ids (one per endpoint, so a process can talk to itself) and posts `conn` to the 
 real HTTP/1.1 — the JS `http` module includes a full incremental parser (chunked, keep-alive,
 upgrade, 100-continue) — so `net`, `http`, `ws`, Express, Vite all compose naturally.
 
-* **Previews**: SW → host page `owc-http` → `Kernel::http_request` serialises the request onto a
+* **Previews**: SW → host page → kernel worker `owc-http` → `Kernel::http_request` serialises the request onto a
   bridge socket; `RespParser` (Rust, httparse) streams head/chunks back to the SW `Response`.
   `Location` headers are rewritten into the preview prefix. Absolute-path subresource requests
   from preview pages are routed by referrer or `clientId`.
 * **Preview runtime** (injected into preview documents by the SW): replaces `WebSocket` with a
-  tunnel (preview → SW → host `WsBridge` → raw kernel socket, real RFC 6455 framing) and rewrites
+  tunnel (preview → SW → kernel worker `WsBridge` → raw kernel socket, real RFC 6455 framing) and rewrites
   `fetch`/XHR to `localhost:<port>` into preview URLs.
 * **Outbound**: `http(s).request` / global `fetch` to non-local hosts use `fetch` through
   `owc-proxy /proxy?url=` (cookies via `x-owc-cookie` / `x-owc-set-cookie`, manual redirects);
@@ -261,6 +277,6 @@ hooks; `npx` runs local bins or installs into `/home/.npm/_npx/<pkg>`.
 * `cluster`, `dgram`, an HTTP/2 transport (the `http2` module surface exists), crypto ciphers/signatures are not
   implemented yet (clear `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` errors).
 * The filesystem is in memory. Persist it with `export()`/`mount()` snapshots.
-* The kernel runs on the host page's main thread, so very CPU-heavy kernel work (huge
-  `npm install`s) can cause jank. Moving it into a dedicated worker is planned.
+* `export()` of a very large tree (gigabytes of `node_modules`) can exhaust the kernel's 4 GiB
+  wasm32 memory. Export the directories you need, or use `excludes`.
 * Git is a stub.

@@ -25,7 +25,7 @@ npm run dev        # wrangler dev: demo + proxy on http://127.0.0.1:8787 (PORT=â
 
 `npm run build` produces two outputs:
 
-- `packages/openwebcontainer/dist/`: the npm package (`openwebcontainer.js`, `owc-sw.js`,
+- `packages/openwebcontainer/dist/`: the npm package (`openwebcontainer.js`, `owc-kernel.js`, `owc-sw.js`,
   `owc-runtime.js`, `owc_wasm_bg.wasm`, `owc-sqlite3.wasm`, `index.d.ts`)
 - `dist/web/`: the demo site (package files, demo, examples, templates, `_headers`)
 

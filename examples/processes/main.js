@@ -70,7 +70,7 @@ try {
   log(`  ${serverOut.trim()} (exit ${code})`);
   check('SIGTERM handler ran', serverOut.includes('got SIGTERM') && code === 0);
 
-  log(`processes now: ${JSON.stringify(wc.stats().processes.map((p) => p.argv.join(' ')))}`);
+  log(`processes now: ${JSON.stringify((await wc.stats()).processes.map((p) => p.argv.join(' ')))}`);
   document.body.dataset.status = 'done';
 } catch (e) {
   log(e.stack || String(e), 'err');

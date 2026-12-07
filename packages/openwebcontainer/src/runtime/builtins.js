@@ -35,7 +35,7 @@ import wasi from '../node/wasi.js';
 import sqlite, { configureSqlite } from '../node/sqlite.js';
 import { hostSysRaw } from './rt.js';
 
-// node:sqlite loads its wasm on the first database open: the host page fetches it (once) and the
+// node:sqlite loads its wasm on the first database open: the kernel worker fetches it (once) and the
 // worker compiles it synchronously, which workers allow at any size.
 configureSqlite({
   loadModule: () => new WebAssembly.Module(hostSysRaw('loadAsset', { name: 'sqlite3.wasm' }).bin),

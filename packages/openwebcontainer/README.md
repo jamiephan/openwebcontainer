@@ -42,13 +42,14 @@ await wc.spawn('node', ['index.js']);
    `Cross-Origin-Embedder-Policy: require-corp` (or `credentialless`).
 2. **Service Worker scope.** `owc-sw.js` must control the page. Serve it from `/`, or send
    `Service-Worker-Allowed: /` with it.
-3. **Static assets.** `owc-sw.js`, `owc-runtime.js`, `owc_wasm_bg.wasm` and `owc-sqlite3.wasm`
+3. **Static assets.** `owc-sw.js`, `owc-kernel.js`, `owc-runtime.js`, `owc_wasm_bg.wasm` and `owc-sqlite3.wasm`
    from `dist/` are loaded relative to `openwebcontainer.js`. If your bundler re-bundles the
    package, copy those files to your public folder and pass their URLs:
 
    ```js
    await WebContainer.boot({
      serviceWorkerUrl: '/owc-sw.js',
+     kernelUrl: '/owc-kernel.js',
      runtimeUrl: '/owc-runtime.js',
      wasmUrl: '/owc_wasm_bg.wasm',
      sqliteWasmUrl: '/owc-sqlite3.wasm',

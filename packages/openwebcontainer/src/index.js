@@ -1,19 +1,16 @@
-// OpenWebContainer — public API (compatible with the @webcontainer/api surface) and the
-// main-thread host that drives the Rust/WASM kernel.
+// OpenWebContainer — public API (compatible with the @webcontainer/api surface).
 //
 //   const wc = await WebContainer.boot();
 //   await wc.mount({ 'index.js': { file: { contents: 'console.log(1)' } } });
 //   const p = await wc.spawn('node', ['index.js']);
 //   p.output.pipeTo(new WritableStream({ write: (d) => console.log(d) }));
 //   wc.on('server-ready', (port, url) => (iframe.src = url));
+//
+// The kernel runs in a dedicated worker (owc-kernel.js, see kernel-worker.js), so heavy kernel
+// work never blocks the page. This file talks to it with postMessage: API calls are
+// request/response messages, and Service Worker requests (which are always addressed to a
+// window client) are forwarded to it together with their reply ports.
 
-import initWasm, { OwcKernel } from '../wasm/owc_wasm.js';
-import { WsBridge } from './ws-bridge.js';
-import { TypeScriptService, isTypeScriptPath, nodeModulesError } from './typescript.js';
-
-const enc = new TextEncoder();
-const dec = new TextDecoder();
-const SAB_DATA_SIZE = 4 << 20;
 /** How long a newly opened port must stay open before `server-ready` fires (ms). */
 const SERVER_READY_DELAY = 200;
 
@@ -23,67 +20,12 @@ function randomId() {
   return [...b].map((x) => x.toString(36).padStart(2, '0')).join('').slice(0, 10);
 }
 
-function toBase64(u8) {
-  let s = '';
-  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
-  return btoa(s);
-}
-function fromBase64(b64) {
-  const s = atob(b64);
-  const u8 = new Uint8Array(s.length);
-  for (let i = 0; i < s.length; i++) u8[i] = s.charCodeAt(i);
-  return u8;
-}
-
-function treeToInternal(tree) {
-  const out = {};
-  for (const [name, node] of Object.entries(tree)) {
-    if ('directory' in node) out[name] = { directory: treeToInternal(node.directory) };
-    else if (node.file && 'symlink' in node.file) out[name] = { file: { symlink: node.file.symlink } };
-    else if (node.file) {
-      const c = node.file.contents;
-      out[name] = { file: { contents: typeof c === 'string' ? c : { $bytes: toBase64(c instanceof Uint8Array ? c : new Uint8Array(c)) } } };
-    }
-  }
-  return out;
-}
-function treeToExternal(tree) {
-  const out = {};
-  for (const [name, node] of Object.entries(tree)) {
-    if (node.directory) out[name] = { directory: treeToExternal(node.directory) };
-    else if (node.file && 'symlink' in node.file) out[name] = { file: { symlink: node.file.symlink } };
-    else if (node.file) {
-      const c = node.file.contents;
-      out[name] = { file: { contents: typeof c === 'string' ? c : fromBase64(c.$bytes) } };
-    }
-  }
-  return out;
-}
-
-function encodeResp(obj, bin) {
-  const json = enc.encode(JSON.stringify(obj));
-  const out = new Uint8Array(4 + json.length + (bin ? bin.length : 0));
-  new DataView(out.buffer).setUint32(0, json.length, true);
-  out.set(json, 4);
-  if (bin) out.set(bin, 4 + json.length);
-  return out;
-}
-
-function safeDecode(s) {
-  try {
-    return decodeURIComponent(s);
-  } catch {
-    return s;
-  }
-}
-
-function encodeMsg(op, args, bin) {
-  const json = enc.encode(JSON.stringify({ op, ...args }));
-  const out = new Uint8Array(4 + json.length + (bin ? bin.length : 0));
-  new DataView(out.buffer).setUint32(0, json.length, true);
-  out.set(json, 4);
-  if (bin) out.set(bin, 4 + json.length);
-  return out;
+/** Rebuild an error raised in the kernel worker, with its Node-style fields (code, errno, path, …). */
+function deserializeError(e) {
+  const err = new Error(e.message);
+  if (e.name && e.name !== 'Error') err.name = e.name;
+  for (const k of ['code', 'errno', 'syscall', 'path']) if (e[k] !== undefined) err[k] = e[k];
+  return err;
 }
 
 class DirEnt {
@@ -106,55 +48,76 @@ class FileSystemAPI {
   constructor(wc) {
     this._wc = wc;
   }
-  get _k() {
-    this._wc._assertAlive();
-    return this._wc._kernel;
+  _call(m, ...a) {
+    return this._wc._call(m, a);
   }
   async readFile(path, encoding) {
-    const data = this._k.readFile(path);
+    const data = await this._call('readFile', path);
     if (encoding === undefined || encoding === null || encoding === 'buffer') return data;
     return new TextDecoder(encoding === 'utf8' ? 'utf-8' : encoding).decode(data);
   }
   async writeFile(path, data, options) {
-    const encoding = typeof options === 'string' ? options : options?.encoding;
-    const bytes = typeof data === 'string' ? enc.encode(data) : data instanceof Uint8Array ? data : new Uint8Array(data);
-    void encoding;
-    this._k.writeFile(path, bytes, false);
+    void options; // strings are always written as UTF-8
+    let bytes = typeof data === 'string' || data instanceof Uint8Array ? data : new Uint8Array(data);
+    // Cloning a view clones its whole buffer: send only the viewed bytes.
+    if (bytes instanceof Uint8Array && bytes.byteLength !== bytes.buffer.byteLength) bytes = bytes.slice();
+    await this._call('writeFile', path, bytes);
   }
   async readdir(path, options) {
-    const entries = JSON.parse(this._k.readdir(path));
+    const entries = await this._call('readdir', path);
     const encoding = typeof options === 'string' ? options : options?.encoding;
-    if (options?.withFileTypes) return entries.map(([n, t]) => new DirEnt(encoding === 'buffer' ? enc.encode(n) : n, t));
-    return entries.map(([n]) => (encoding === 'buffer' ? enc.encode(n) : n));
+    const name = (n) => (encoding === 'buffer' ? new TextEncoder().encode(n) : n);
+    if (options?.withFileTypes) return entries.map(([n, t]) => new DirEnt(name(n), t));
+    return entries.map(([n]) => name(n));
   }
   async mkdir(path, options) {
-    const r = this._k.mkdir(path, !!options?.recursive);
+    const r = await this._call('mkdir', path, !!options?.recursive);
     return options?.recursive ? r : undefined;
   }
   async rm(path, options) {
-    this._k.rm(path, !!options?.recursive, !!options?.force);
+    await this._call('rm', path, !!options?.recursive, !!options?.force);
   }
   async rename(oldPath, newPath) {
-    this._k.rename(oldPath, newPath);
+    await this._call('rename', oldPath, newPath);
   }
   async stat(path) {
-    const s = JSON.parse(this._k.stat(path));
+    const s = await this._call('stat', path);
     return { ...s, isFile: () => s.type === 'file', isDirectory: () => s.type === 'dir', isSymbolicLink: () => s.type === 'symlink' };
   }
   async exists(path) {
-    return this._k.exists(path);
+    return this._call('exists', path);
   }
+  /**
+   * The watcher is registered asynchronously in the kernel worker; it receives every change made
+   * after this call (later API calls are ordered after it). If the path cannot be watched, the
+   * error is reported on the console and the watcher stays silent.
+   */
   watch(path, options, listener) {
     if (typeof options === 'function') {
       listener = options;
       options = {};
     }
-    const id = this._k.watch(path, !!options?.recursive);
-    this._wc._watchers.set(id, (event, filename) => listener?.(event, filename));
+    const wc = this._wc;
+    let closed = false;
+    const id = this._call('watch', path, !!options?.recursive).then(
+      (id) => {
+        if (closed) wc._send('unwatch', [id]);
+        else wc._watchers.set(id, (event, filename) => listener?.(event, filename));
+        return id;
+      },
+      (e) => {
+        if (!wc._tornDown) console.error(`OpenWebContainer: fs.watch(${JSON.stringify(path)}) failed:`, e);
+        return null;
+      },
+    );
     return {
       close: () => {
-        this._k.unwatch(id);
-        this._wc._watchers.delete(id);
+        if (closed) return;
+        closed = true;
+        id.then((i) => {
+          if (i === null || !wc._watchers.delete(i)) return;
+          wc._send('unwatch', [i]);
+        });
       },
     };
   }
@@ -173,6 +136,7 @@ export class WebContainer {
    * @param {string} [options.npmRegistry] registry URL for npm (default: proxy mirror or registry.npmjs.org)
    * @param {string} [options.serviceWorkerUrl] URL of owc-sw.js
    * @param {string} [options.serviceWorkerScope='/'] scope to register the service worker with
+   * @param {string} [options.kernelUrl] URL of owc-kernel.js (the kernel worker)
    * @param {string} [options.runtimeUrl] URL of owc-runtime.js
    * @param {string} [options.wasmUrl] URL of owc_wasm_bg.wasm
    * @param {string} [options.sqliteWasmUrl] URL of owc-sqlite3.wasm (node:sqlite), fetched on first use
@@ -201,313 +165,148 @@ export class WebContainer {
     }
     if (!('serviceWorker' in navigator)) throw new Error('OpenWebContainer requires Service Worker support');
     const base = import.meta.url;
-    const swUrl = new URL(options.serviceWorkerUrl || './owc-sw.js', base);
-    const runtimeUrl = new URL(options.runtimeUrl || './owc-runtime.js', base);
-    const wasmUrl = new URL(options.wasmUrl || './owc_wasm_bg.wasm', base);
-    options = { ...options, sqliteWasmUrl: new URL(options.sqliteWasmUrl || './owc-sqlite3.wasm', base).href };
+    const url = (u, def) => new URL(u || def, base).href;
+    const urls = {
+      sw: url(options.serviceWorkerUrl, './owc-sw.js'),
+      kernel: url(options.kernelUrl, './owc-kernel.js'),
+      runtime: url(options.runtimeUrl, './owc-runtime.js'),
+      wasm: url(options.wasmUrl, './owc_wasm_bg.wasm'),
+      sqlite: url(options.sqliteWasmUrl, './owc-sqlite3.wasm'),
+    };
 
-    const [reg, wasmModule, proxyUrl] = await Promise.all([
-      registerServiceWorker(swUrl, options.serviceWorkerScope ?? '/'),
-      WebAssembly.compileStreaming(fetch(wasmUrl)),
-      options.proxyUrl !== undefined ? Promise.resolve(options.proxyUrl) : detectProxy(),
-    ]);
-    await initWasm({ module_or_path: wasmModule });
-    const wc = new WebContainer(reg, wasmModule, runtimeUrl, proxyUrl, options);
-    await wc._registerWithServiceWorker();
+    // The kernel worker starts compiling the wasm right away, while the Service Worker registers.
+    const kw = new Worker(urls.kernel, { type: 'module', name: 'owc kernel' });
+    // Until the container takes over the worker's error handler: a failure to load the script.
+    let kernelFailed;
+    const failed = new Promise((_, reject) => (kernelFailed = reject));
+    failed.catch(() => {});
+    kw.onerror = (e) => {
+      e.preventDefault?.();
+      kernelFailed(new Error(`OpenWebContainer: could not start the kernel worker ${urls.kernel}${e.message ? `: ${e.message}` : ''}`));
+    };
+    kw.postMessage({ t: 'load', wasmUrl: urls.wasm });
+    let wc;
+    try {
+      const [reg, proxyUrl] = await Promise.race([
+        Promise.all([
+          registerServiceWorker(urls.sw, options.serviceWorkerScope ?? '/'),
+          options.proxyUrl !== undefined ? Promise.resolve(options.proxyUrl) : detectProxy(),
+        ]),
+        failed,
+      ]);
+      wc = new WebContainer(reg, kw, urls, proxyUrl, options);
+      await wc._ready;
+      await wc._registerWithServiceWorker();
+    } catch (e) {
+      if (wc) wc._dispose();
+      else kw.terminate();
+      throw e;
+    }
     return wc;
   }
 
-  constructor(reg, wasmModule, runtimeUrl, proxyUrl, options) {
+  constructor(reg, kernelWorker, urls, proxyUrl, options) {
     this._reg = reg;
-    this._wasm = wasmModule;
-    this._runtimeUrl = runtimeUrl;
+    this._kw = kernelWorker;
     this._cid = randomId();
     this._scopePath = new URL(reg.scope).pathname.replace(/\/$/, '');
-    this._vmBase = `${this._scopePath}/__owc/vm/${this._cid}`;
     this._listeners = new Map();
-    this._workers = new Map();
-    this._sinks = new Map();
-    this._exitWaiters = new Map();
+    this._sinks = new Map(); // sink → { data(bytes), exit(code) }
     this._watchers = new Map();
-    this._http = new Map();
+    this._calls = new Map(); // id → { resolve, reject }
+    this._nextCall = 1;
     this._nextSink = 1;
-    this._nextReq = 1;
-    this._previewScript = null;
     this._tornDown = false;
     this._ports = new Set();
     this._readyTimers = new Map();
+    this._workdir = null;
     const proxyAbs = proxyUrl ? new URL(proxyUrl, location.href).href.replace(/\/$/, '') : null;
-    this._config = { cid: this._cid, vmBase: this._vmBase, origin: location.origin, proxyUrl: proxyAbs, relay: options.relay !== false, typescript: options.typescript !== false };
-    this._sqliteWasmUrl = options.sqliteWasmUrl;
+    this._proxyUrl = proxyAbs;
     this.fs = new FileSystemAPI(this);
-    this._kernel = new OwcKernel(this._hostImpl(), options.workdirName || 'project');
-    this._ts =
-      options.typescript === false
-        ? null
-        : new TypeScriptService({
-            workdir: () => this._kernel.workdir(),
-            readFile: (p) => {
-              try {
-                return this._kernel.readFile(p);
-              } catch {
-                return null;
-              }
-            },
-            proxyUrl: proxyAbs,
-            amaroUrl: options.typescript?.amaroUrl,
-          });
-    this._ws = new WsBridge(this._kernel);
-    const registry = options.npmRegistry || (proxyAbs ? `${proxyAbs}/npm` : 'https://registry.npmjs.org');
-    this._kernel.setRegistry(registry.replace(/\/$/, ''), registry.startsWith('https://registry.npmjs.org') ? undefined : 'https://registry.npmjs.org', registry.startsWith('https://registry.npmjs.org') ? undefined : registry.replace(/\/$/, ''));
-    if (options.env) for (const [k, v] of Object.entries(options.env)) this._kernel.setEnv(k, String(v));
-    this._onSwMessage = (e) => this._handleSwMessage(e);
-    navigator.serviceWorker.addEventListener('message', this._onSwMessage);
-    navigator.serviceWorker.startMessages?.();
-  }
 
-  // ------------------------------------------------------------------ host
-
-  _hostImpl() {
-    return {
-      spawnWorker: (pid, initJson) => this._spawnWorker(pid, JSON.parse(initJson)),
-      terminateWorker: (pid) => {
-        const w = this._workers.get(pid);
-        if (w) {
-          for (const t of w.threads.values()) t.worker.terminate();
-          w.worker.terminate();
-          this._workers.delete(pid);
-        }
-      },
-      post: (pid, chan, msgJson, bin) => {
-        const w = this._workers.get(pid);
-        const e = chan ? w?.threads.get(chan) : w;
-        if (!e) return;
-        e.worker.postMessage({ t: 'k', msg: JSON.parse(msgJson), bin }, bin ? [bin.buffer] : []);
-      },
-      completeSyscall: (pid, chan, resp) => {
-        const w = this._workers.get(pid);
-        const e = chan ? w?.threads.get(chan) : w;
-        if (e) this._respond(e, resp);
-      },
-      output: (sink, data) => this._sinks.get(sink)?.(data),
-      event: (name, json) => {
-        const data = JSON.parse(json);
-        queueMicrotask(() => this._onKernelEvent(name, data));
-      },
-      httpHead: (req, status, headersJson) => this._http.get(req)?.postMessage({ t: 'head', status, headers: JSON.parse(headersJson), inject: this._previewScript }),
-      httpChunk: (req, data) => this._http.get(req)?.postMessage({ t: 'chunk', data: data.buffer }, [data.buffer]),
-      httpEnd: (req, error) => {
-        const port = this._http.get(req);
-        this._http.delete(req);
-        port?.postMessage({ t: 'end', error });
-      },
-      sockData: (sock, data) => this._ws.data(sock, data),
-      sockClosed: (sock) => queueMicrotask(() => this._ws.closed(sock)),
-      fetch: async (url, method, headersJson, body) => {
-        const headers = JSON.parse(headersJson);
-        const r = await fetch(url, { method, headers, body: body || undefined });
-        return { status: r.status, headers: JSON.stringify([...r.headers]), body: new Uint8Array(await r.arrayBuffer()) };
-      },
-      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
-    };
-  }
-
-  _spawnWorker(pid, init) {
-    const label = (init.argv || []).slice(0, 3).join(' ').slice(0, 60);
-    // worker_threads ids are allocated from a counter shared by all threads of the process.
-    const config = { ...this._config, tids: new SharedArrayBuffer(4) };
-    const entry = this._startWorker({ pid, chan: 0, init, config }, `owc ${pid}: ${label}`, { t: 'init', init }, []);
-    entry.threads = new Map();
-    this._workers.set(pid, entry);
-  }
-
-  /** Start a Web Worker running the runtime, as a process' main thread (chan 0) or a thread. */
-  _startWorker(entry, name, msg, transfer) {
-    const worker = new Worker(this._runtimeUrl, { type: 'module', name });
-    const sab = new SharedArrayBuffer(16 + SAB_DATA_SIZE);
-    Object.assign(entry, { worker, ctrl: new Int32Array(sab, 0, 4), data: new Uint8Array(sab, 16), pending: null });
-    worker.onmessage = (e) => this._onWorkerMessage(entry, e.data);
-    worker.onerror = (e) => {
+    kernelWorker.onmessage = (e) => this._onKernelMessage(e.data);
+    kernelWorker.onerror = (e) => {
+      // A script/module load failure, or an exception that escaped the kernel worker.
       e.preventDefault?.();
-      if (entry.chan) return this._threadGone(entry, 1, { name: 'Error', message: e.message || 'worker error' });
-      const text = `owc: process ${entry.pid} crashed: ${e.message || 'worker error'}\n`;
-      try {
-        this._kernel.message(entry.pid, 0, encodeMsg('write', { fd: 2 }, enc.encode(text)));
-      } catch {}
-      this._kernel.workerDied(entry.pid, 1);
-      this._emit('error', { message: text.trim() });
+      const message = `OpenWebContainer: kernel worker error: ${e.message || `could not start ${urls.kernel}`}`;
+      if (this._workdir === null) this._failCalls(new Error(message));
+      else this._emit('error', { message });
     };
-    worker.postMessage({ ...msg, sab, wasm: this._wasm, config: entry.config }, transfer);
-    return entry;
+
+    const registry = (options.npmRegistry || (proxyAbs ? `${proxyAbs}/npm` : 'https://registry.npmjs.org')).replace(/\/$/, '');
+    this._ready = this._call('init', [
+      {
+        runtimeUrl: urls.runtime,
+        sqliteWasmUrl: urls.sqlite,
+        workdirName: options.workdirName || 'project',
+        registry,
+        env: options.env ? Object.fromEntries(Object.entries(options.env).map(([k, v]) => [k, String(v)])) : undefined,
+        typescript: options.typescript === false ? false : { amaroUrl: options.typescript?.amaroUrl },
+        // Passed to every process worker.
+        config: {
+          cid: this._cid,
+          vmBase: `${this._scopePath}/__owc/vm/${this._cid}`,
+          origin: location.origin,
+          proxyUrl: proxyAbs,
+          relay: options.relay !== false,
+          typescript: options.typescript !== false,
+        },
+      },
+    ]).then((r) => {
+      this._workdir = r.workdir;
+      this._onSwMessage = (e) => this._handleSwMessage(e);
+      navigator.serviceWorker.addEventListener('message', this._onSwMessage);
+      navigator.serviceWorker.startMessages?.();
+    });
   }
 
-  /** `new Worker()` in process `owner.pid` (from its main thread or one of its threads). */
-  _spawnThread(owner, d) {
-    const proc = this._workers.get(owner.pid);
-    if (!proc) return;
-    const spec = d.opts.spec;
-    const what = spec.file || (spec.eval !== undefined ? '[worker eval]' : '[worker data:]');
-    const name = `owc ${owner.pid}/${d.tid}: ${d.opts.name || what.split('/').pop()}`.slice(0, 80);
-    const entry = { pid: owner.pid, chan: d.tid, init: proc.init, config: proc.config, owner, children: new Set() };
-    proc.threads.set(d.tid, entry);
-    owner.children?.add(entry);
-    this._startWorker(entry, name, { t: 'init', init: proc.init, thread: { tid: d.tid, port: d.port, opts: d.opts } }, d.transfer || [d.port]);
+  // ------------------------------------------------------------------ kernel worker channel
+
+  /** Call a kernel operation; resolves with its result. */
+  _call(m, a = [], transfer = []) {
+    this._assertAlive();
+    const id = this._nextCall++;
+    return new Promise((resolve, reject) => {
+      this._calls.set(id, { resolve, reject });
+      this._kw.postMessage({ t: 'call', id, m, a }, transfer);
+    });
   }
 
-  /** A thread ended: tear down its own threads, and tell its Worker object if it did not. */
-  _threadGone(entry, code, error) {
-    const proc = this._workers.get(entry.pid);
-    if (!proc || proc.threads.get(entry.chan) !== entry) return;
-    proc.threads.delete(entry.chan);
-    entry.owner.children?.delete(entry);
-    entry.worker.terminate();
-    this._kernel.threadExited(entry.pid, entry.chan);
-    for (const c of [...entry.children]) this._threadGone(c, 1);
-    if (code !== undefined) entry.owner.worker.postMessage({ t: 'thread', tid: entry.chan, ev: 'exit', code, error });
+  /** Fire-and-forget kernel operation (still ordered with every other call). */
+  _send(m, a = [], transfer = []) {
+    if (!this._tornDown) this._kw.postMessage({ t: 'call', id: 0, m, a }, transfer);
   }
 
-  _onWorkerMessage(entry, d) {
-    const pid = entry.pid;
+  _failCalls(err) {
+    for (const c of this._calls.values()) c.reject(err);
+    this._calls.clear();
+  }
+
+  _onKernelMessage(d) {
+    if (this._tornDown) return;
     switch (d.t) {
-      case 'sys': {
-        const r = this._kernel.syscall(pid, entry.chan, d.req);
-        if (r !== undefined) this._respond(entry, r);
+      case 'ret': {
+        const c = this._calls.get(d.id);
+        if (!c) return;
+        this._calls.delete(d.id);
+        if (d.err) c.reject(deserializeError(d.err));
+        else c.resolve(d.ok);
         break;
       }
-      case 'more':
-        if (entry.pending) this._writeChunk(entry);
+      case 'out':
+        this._sinks.get(d.sink)?.data(d.data);
         break;
-      case 'hostSys':
-        this._hostSyscall(entry, d.req);
+      case 'exit':
+        this._sinks.get(d.sink)?.exit(d.code);
         break;
-      case 'msg':
-        this._kernel.message(pid, entry.chan, d.req);
-        break;
-      case 'spawnThread':
-        this._spawnThread(entry, d);
-        break;
-      case 'terminateThread': {
-        const t = this._workers.get(pid)?.threads.get(d.tid);
-        if (t && t.owner === entry) this._threadGone(t, 1);
-        break;
-      }
-      case 'threadExit':
-        // The thread reports its exit over its port too (ordered after its messages) unless it closed
-        // parentPort; give in-flight messages a moment to arrive before the host's notice.
-        setTimeout(() => this._threadGone(entry, d.code), 20);
-        break;
-      case 'crash':
-        if (entry.chan) {
-          this._threadGone(entry, 1, { name: 'Error', message: d.message });
-          break;
-        }
-        this._kernel.message(pid, 0, encodeMsg('write', { fd: 2 }, enc.encode(d.message + '\n')));
-        this._kernel.workerDied(pid, 1);
+      case 'ev':
+        this._onKernelEvent(d.name, d.data);
         break;
     }
-  }
-
-  /**
-   * Synchronous syscalls served by the host page rather than the kernel because they need async
-   * work here (the worker stays blocked in Atomics.wait meanwhile). Same frame format as `sys`.
-   */
-  async _hostSyscall(entry, req) {
-    const n = new DataView(req.buffer, req.byteOffset, req.byteLength).getUint32(0, true);
-    const args = JSON.parse(dec.decode(req.subarray(4, 4 + n)));
-    const bin = req.subarray(4 + n);
-    let resp;
-    try {
-      switch (args.op) {
-        case 'stripTypes': {
-          if (!this._ts) throw { code: 'ERR_OWC_TYPESCRIPT_DISABLED', message: 'TypeScript support is disabled (boot option typescript: false)' };
-          if (args.mode === 'transform') this._ts.esmMode = 'transform';
-          const r = await this._ts.strip(dec.decode(bin), { filename: args.filename, mode: args.mode, sourceMap: args.sourceMap });
-          resp = encodeResp({ ok: { map: r.map ?? null } }, enc.encode(r.code));
-          break;
-        }
-        case 'loadAsset': {
-          // Large wasm modules that processes load on demand (node:sqlite). Fetched once per page.
-          if (args.name !== 'sqlite3.wasm') throw { code: 'ENOENT', message: `unknown asset ${args.name}` };
-          this._assets ??= new Map();
-          if (!this._assets.has(args.name)) {
-            const p = fetch(this._sqliteWasmUrl).then((r) => {
-              if (!r.ok) throw new Error(`HTTP ${r.status} for ${this._sqliteWasmUrl}`);
-              return r.arrayBuffer();
-            });
-            this._assets.set(args.name, p);
-            p.catch(() => this._assets.delete(args.name));
-          }
-          let bytes;
-          try {
-            bytes = new Uint8Array(await this._assets.get(args.name));
-          } catch (e) {
-            throw { code: 'ERR_OWC_ASSET_UNAVAILABLE', message: `node:sqlite could not load owc-sqlite3.wasm: ${e.message}` };
-          }
-          resp = encodeResp({ ok: null }, bytes);
-          break;
-        }
-        case 'tsMode':
-          if (this._ts) this._ts.esmMode = args.mode;
-          resp = encodeResp({ ok: null });
-          break;
-        default:
-          throw { code: 'ENOSYS', message: `unknown host syscall ${args.op}` };
-      }
-    } catch (e) {
-      resp = encodeResp({ err: { code: e?.code, message: e?.message ?? String(e), name: e?.name } });
-    }
-    this._respond(entry, resp);
-  }
-
-  /** Serve a `.ts`/`.mts`/`.cts` file to the Service Worker: strip the types, then let the kernel rewrite. */
-  async _serveTypeScript(d, file) {
-    const fail = (e) => {
-      const body = enc.encode(`const e = new ${e.name === 'SyntaxError' ? 'SyntaxError' : 'Error'}(${JSON.stringify(e.message)}); e.code = ${JSON.stringify(e.code)}; throw e;\n`);
-      return { status: 200, contentType: 'text/javascript; charset=utf-8', body };
-    };
-    let raw;
-    try {
-      raw = this._kernel.readFile(file);
-    } catch {
-      return this._kernel.serveModule(this._vmBase, d.kind, d.rest, d.query);
-    }
-    if (file.split('/').includes('node_modules')) return fail(nodeModulesError(file));
-    try {
-      const { code } = await this._ts.strip(dec.decode(raw), { filename: file, mode: this._ts.esmMode });
-      return this._kernel.serveModuleSource(this._vmBase, d.rest, d.query, code);
-    } catch (e) {
-      return fail(e);
-    }
-  }
-
-  _respond(e, bytes) {
-    e.pending = { bytes, off: 0 };
-    this._writeChunk(e);
-  }
-
-  _writeChunk(e) {
-    const p = e.pending;
-    const n = Math.min(p.bytes.length - p.off, e.data.length);
-    e.data.set(p.bytes.subarray(p.off, p.off + n));
-    e.ctrl[1] = p.bytes.length;
-    e.ctrl[2] = n;
-    p.off += n;
-    if (p.off >= p.bytes.length) e.pending = null;
-    Atomics.store(e.ctrl, 0, 2);
-    Atomics.notify(e.ctrl, 0);
   }
 
   _onKernelEvent(name, data) {
-    if (this._tornDown) return;
     switch (name) {
-      case 'exit': {
-        const w = this._exitWaiters.get(data.pid);
-        if (w) {
-          this._exitWaiters.delete(data.pid);
-          w(data.code);
-        }
-        break;
-      }
       case 'port': {
         const url = this._previewUrl(data.port);
         if (data.type === 'open') {
@@ -560,28 +359,13 @@ export class WebContainer {
     });
   }
 
+  /** Service Worker requests (modules, previews, WebSockets) are served by the kernel worker. */
   _handleSwMessage(e) {
     const d = e.data;
     if (!d || d.cid !== this._cid || this._tornDown) return;
-    const port = e.ports[0];
-    if (d.type === 'owc-ping') {
-      port?.postMessage({ ok: true });
-    } else if (d.type === 'owc-module') {
-      const reply = (r) => port.postMessage({ status: r.status, contentType: r.contentType, body: r.body.buffer }, [r.body.buffer]);
-      const file = d.kind === 'fs' && this._ts ? safeDecode(d.rest) : null;
-      if (file && isTypeScriptPath(file)) this._serveTypeScript(d, file).then(reply);
-      else reply(this._kernel.serveModule(this._vmBase, d.kind, d.rest, d.query));
-    } else if (d.type === 'owc-ws') {
-      this._ws.open(d, port);
-    } else if (d.type === 'owc-http') {
-      const id = this._nextReq++;
-      this._http.set(id, port);
-      port.onmessage = (ev) => {
-        if (ev.data?.t === 'abort') this._kernel.httpAbort(id);
-      };
-      const body = d.body ? new Uint8Array(d.body) : new Uint8Array(0);
-      this._kernel.httpRequest(id, d.port, d.method, d.path, JSON.stringify(d.headers), body);
-    }
+    const transfer = [...e.ports];
+    if (d.body instanceof ArrayBuffer) transfer.push(d.body);
+    this._kw.postMessage({ t: 'sw', d }, transfer);
   }
 
   _emit(event, ...args) {
@@ -607,9 +391,9 @@ export class WebContainer {
   async mount(snapshotOrTree, options = {}) {
     this._assertAlive();
     if (snapshotOrTree instanceof Uint8Array || snapshotOrTree instanceof ArrayBuffer) {
-      this._kernel.mountSnapshot(new Uint8Array(snapshotOrTree), options.mountPoint);
+      await this._call('mountSnapshot', [new Uint8Array(snapshotOrTree), options.mountPoint]);
     } else {
-      this._kernel.mountTree(JSON.stringify(treeToInternal(snapshotOrTree)), options.mountPoint);
+      await this._call('mountTree', [snapshotOrTree, options.mountPoint]);
     }
   }
 
@@ -634,14 +418,32 @@ export class WebContainer {
       },
     });
     let closed = false;
-    this._sinks.set(sink, (data) => {
-      if (options.output === false || closed) return;
-      const s = decoder.decode(data, { stream: true });
-      if (s) controller.enqueue(s);
+    let resolveExit;
+    const exit = new Promise((r) => (resolveExit = r));
+    // Registered before the spawn call, so no output can arrive unclaimed.
+    this._sinks.set(sink, {
+      data: (data) => {
+        if (options.output === false || closed) return;
+        const s = decoder.decode(data, { stream: true });
+        if (s) controller.enqueue(s);
+      },
+      exit: (code) => {
+        // flush any output emitted right before exit
+        setTimeout(() => {
+          const rest = decoder.decode();
+          if (rest && !closed) controller.enqueue(rest);
+          closed = true;
+          try {
+            controller.close();
+          } catch {}
+          this._sinks.delete(sink);
+          resolveExit(code);
+        }, 0);
+      },
     });
     let pid;
     try {
-      pid = this._kernel.spawn(String(command), JSON.stringify(args.map(String)), JSON.stringify({ cwd: options.cwd, env: options.env, terminal: options.terminal || null }), sink);
+      pid = await this._call('spawn', [String(command), args.map(String), { cwd: options.cwd, env: options.env, terminal: options.terminal || null }, sink]);
     } catch (e) {
       this._sinks.delete(sink);
       if (e.code === 'ENOENT') {
@@ -652,29 +454,14 @@ export class WebContainer {
       }
       throw e;
     }
-    const exit = new Promise((resolve) => {
-      this._exitWaiters.set(pid, (code) => {
-        // flush any output emitted right before exit
-        setTimeout(() => {
-          const rest = decoder.decode();
-          if (rest && !closed) controller.enqueue(rest);
-          closed = true;
-          try {
-            controller.close();
-          } catch {}
-          this._sinks.delete(sink);
-          resolve(code);
-        }, 0);
-      });
-    });
-    // After teardown the process is gone (and the kernel freed): its handle becomes a no-op.
-    const kernel = () => (this._tornDown ? null : this._kernel);
+    // After teardown the process is gone: its handle becomes a no-op.
+    const send = (m, ...a) => this._send(m, a);
     const input = new WritableStream({
       write(chunk) {
-        kernel()?.input(pid, typeof chunk === 'string' ? enc.encode(chunk) : new Uint8Array(chunk));
+        send('input', pid, typeof chunk === 'string' ? chunk : new Uint8Array(chunk));
       },
       close() {
-        kernel()?.closeInput(pid);
+        send('closeInput', pid);
       },
     });
     return {
@@ -682,8 +469,8 @@ export class WebContainer {
       output,
       input,
       exit,
-      kill: (signal = 'SIGKILL') => kernel()?.kill(pid, signal),
-      resize: ({ cols, rows }) => kernel()?.resize(pid, cols, rows),
+      kill: (signal = 'SIGKILL') => send('kill', pid, signal),
+      resize: ({ cols, rows }) => send('resize', pid, cols, rows),
     };
   }
 
@@ -691,15 +478,15 @@ export class WebContainer {
   async export(path = '.', options = {}) {
     this._assertAlive();
     const format = options.format || 'json';
-    if (format === 'binary') return this._kernel.exportSnapshot(path);
+    if (format === 'binary') return this._call('exportSnapshot', [path]);
     if (format === 'zip') throw new Error("export format 'zip' is not supported yet");
-    return treeToExternal(JSON.parse(this._kernel.exportTree(path, JSON.stringify(options.excludes || []))));
+    return this._call('exportTree', [path, options.excludes || []]);
   }
 
   /** Inject a script into every HTML document served to previews. */
   async setPreviewScript(scriptSrc, options = {}) {
     const attrs = [options.type ? `type="${options.type}"` : '', options.defer ? 'defer' : '', options.async ? 'async' : ''].filter(Boolean).join(' ');
-    this._previewScript = `<script ${attrs}>${scriptSrc}</script>`;
+    await this._call('setPreviewScript', [`<script ${attrs}>${scriptSrc}</script>`]);
   }
 
   /** Preview URL for a port (whether or not something listens on it). */
@@ -709,7 +496,7 @@ export class WebContainer {
 
   get workdir() {
     this._assertAlive();
-    return this._kernel.workdir();
+    return this._workdir;
   }
 
   get path() {
@@ -717,22 +504,14 @@ export class WebContainer {
   }
 
   /** Debug info: processes and filesystem usage. */
-  stats() {
-    this._assertAlive();
-    return { ...JSON.parse(this._kernel.stats()), processes: JSON.parse(this._kernel.processes()), proxy: this._config.proxyUrl };
+  async stats() {
+    return { ...(await this._call('stats')), proxy: this._proxyUrl };
   }
 
   teardown() {
     if (this._tornDown) throw new Error('WebContainer already torn down');
-    this._tornDown = true;
-    for (const [, w] of this._workers) {
-      for (const t of w.threads.values()) t.worker.terminate();
-      w.worker.terminate();
-    }
-    this._workers.clear();
-    navigator.serviceWorker.removeEventListener('message', this._onSwMessage);
-    for (const [, w] of this._exitWaiters) w(-1);
-    this._exitWaiters.clear();
+    this._dispose();
+    for (const s of this._sinks.values()) s.exit(-1);
     // Nothing from this instance may reach the embedder after teardown (e.g. a pending
     // 'server-ready' for a port that was opened just before).
     for (const t of this._readyTimers.values()) clearTimeout(t);
@@ -740,12 +519,18 @@ export class WebContainer {
     this._ports.clear();
     this._watchers.clear();
     this._listeners.clear();
-    // Release the kernel (VFS, processes): every boot creates a new one in the shared wasm
-    // instance, so a page that tears down and boots again would otherwise keep each old one.
-    try {
-      this._kernel.free();
-    } catch {}
     if (WebContainer._instance === this) WebContainer._instance = null;
+  }
+
+  /**
+   * Stop the kernel worker. Terminating it releases the kernel (VFS, processes) and ends every
+   * process worker and thread, which are its nested workers.
+   */
+  _dispose() {
+    this._tornDown = true;
+    this._kw.terminate();
+    if (this._onSwMessage) navigator.serviceWorker.removeEventListener('message', this._onSwMessage);
+    this._failCalls(new Error('WebContainer has been torn down'));
   }
 
   _assertAlive() {

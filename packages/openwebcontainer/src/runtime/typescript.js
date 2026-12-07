@@ -1,4 +1,4 @@
-// Worker side of TypeScript type stripping (Node 23.6+/26 default). The host page owns the
+// Worker side of TypeScript type stripping (Node 23.6+/26 default). The kernel worker owns the
 // stripper (amaro, see src/typescript.js); this asks it synchronously through a host syscall.
 import { hostSysRaw, textDecoder, textEncoder } from './rt.js';
 import process from './process-core.js';

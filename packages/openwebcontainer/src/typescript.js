@@ -3,13 +3,13 @@
 //
 // Node strips types with amaro (SWC compiled to WebAssembly) and so do we: the same package gives
 // the same output, error codes and messages. amaro is ~3 MB, so it is not bundled; it is loaded on
-// the host page the first time a TypeScript file runs:
+// the kernel worker the first time a TypeScript file runs:
 //   1. from the container's VFS if a project or global install of `amaro` exists (offline use),
 //   2. otherwise from `typescript.amaroUrl` (default: jsDelivr), directly or through the owc-proxy.
 //
 // Both module systems use this one instance: CommonJS `require()` reaches it through the
 // `stripTypes` host syscall (the worker blocks on Atomics while the host strips asynchronously),
-// ES modules when the Service Worker requests a `.ts` file (see WebContainer._serveTypeScript).
+// ES modules when the Service Worker requests a `.ts` file (see KernelHost._serveTypeScript in kernel-worker.js).
 
 export const AMARO_VERSION = '1.3.0';
 export const DEFAULT_AMARO_URL = `https://cdn.jsdelivr.net/npm/amaro@${AMARO_VERSION}/dist/internal.js`;
@@ -52,7 +52,7 @@ function base64ToBytes(s) {
   return out;
 }
 
-/** Evaluate amaro's self-contained CommonJS bundle on the host page. */
+/** Evaluate amaro's self-contained CommonJS bundle (in the kernel worker). */
 function evaluateAmaro(source) {
   const shims = {
     util: { TextDecoder, TextEncoder },

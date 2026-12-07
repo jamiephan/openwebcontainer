@@ -35,6 +35,7 @@
       "default": "./dist/openwebcontainer.js"
     },
     "./owc-sw.js": "./dist/owc-sw.js",
+    "./owc-kernel.js": "./dist/owc-kernel.js",
     "./owc-runtime.js": "./dist/owc-runtime.js",
     "./owc_wasm_bg.wasm": "./dist/owc_wasm_bg.wasm",
     "./owc-sqlite3.wasm": "./dist/owc-sqlite3.wasm",

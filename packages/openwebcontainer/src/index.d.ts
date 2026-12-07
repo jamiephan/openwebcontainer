@@ -33,6 +33,8 @@ export interface BootOptions {
   env?: Record<string, string>;
   serviceWorkerUrl?: string;
   serviceWorkerScope?: string;
+  /** URL of owc-kernel.js, the dedicated worker the kernel runs in. */
+  kernelUrl?: string;
   runtimeUrl?: string;
   wasmUrl?: string;
   /** URL of owc-sqlite3.wasm, fetched the first time a process opens a node:sqlite database. */
@@ -124,8 +126,8 @@ export declare class WebContainer {
   setPreviewScript(scriptSrc: string, options?: { type?: 'module' | 'importmap'; defer?: boolean; async?: boolean }): Promise<void>;
   /** OpenWebContainer extension: preview URL for a port. */
   previewUrl(port: number): string;
-  /** OpenWebContainer extension: debugging info. */
-  stats(): { bytes: number; inodes: number; processes: Array<{ pid: number; ppid: number; argv: string[]; cwd: string; kind: 'worker' | 'native' }>; proxy: string | null };
+  /** OpenWebContainer extension: debugging info (asks the kernel worker). */
+  stats(): Promise<{ bytes: number; inodes: number; processes: Array<{ pid: number; ppid: number; argv: string[]; cwd: string; kind: 'worker' | 'native' }>; proxy: string | null }>;
   /** Stop every process and release the container; boot() may be called again afterwards. */
   teardown(): void;
 }

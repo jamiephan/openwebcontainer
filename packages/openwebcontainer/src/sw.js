@@ -151,11 +151,12 @@ async function getHost(cid) {
     if (c) return c;
     hosts.delete(cid);
   }
+  // Ask every window; only the one running this container answers (the others ignore pings for
+  // a cid that is not theirs), so take the first answer instead of waiting for the timeouts.
   const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-  const answers = await Promise.all(all.map((c) => ask(c, { type: 'owc-ping', cid }, [], 1500).then((r) => (r && r.ok ? c : null), () => null)));
-  const found = answers.find(Boolean);
+  const found = await Promise.any(all.map((c) => ask(c, { type: 'owc-ping', cid }, [], 1500).then((r) => (r && r.ok ? c : Promise.reject())))).catch(() => null);
   if (found) hosts.set(cid, found.id);
-  return found || null;
+  return found;
 }
 
 const SEC_HEADERS = {

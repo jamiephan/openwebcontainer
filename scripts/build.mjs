@@ -42,9 +42,10 @@ const nodeShims = {
   },
 };
 
-console.log('▶ esbuild: openwebcontainer.js (API), owc-runtime.js (process worker), owc-sw.js (service worker)');
+console.log('▶ esbuild: openwebcontainer.js (API), owc-kernel.js (kernel worker), owc-runtime.js (process worker), owc-sw.js (service worker)');
 await Promise.all([
   build({ ...common, entryPoints: [path.join(pkg, 'src/index.js')], format: 'esm', outfile: path.join(dist, 'openwebcontainer.js') }),
+  build({ ...common, entryPoints: [path.join(pkg, 'src/kernel-worker.js')], format: 'esm', outfile: path.join(dist, 'owc-kernel.js') }),
   build({ ...common, entryPoints: [path.join(pkg, 'src/runtime/worker.js')], format: 'esm', outfile: path.join(dist, 'owc-runtime.js'), plugins: [nodeShims], minify: false }),
   build({ ...common, keepNames: false, entryPoints: [path.join(pkg, 'src/sw.js')], format: 'iife', outfile: path.join(dist, 'owc-sw.js') }),
 ]);
@@ -120,6 +121,6 @@ writeFileSync(
 `,
 );
 const kib = (files) => files.map((f) => `${f} ${(readFileSync(path.join(web, f)).length / 1024).toFixed(0)} KiB`).join(', ');
-console.log('✔ built:', kib(['openwebcontainer.js', 'owc-runtime.js', 'owc-sw.js', 'owc_wasm_bg.wasm', 'owc-sqlite3.wasm']));
+console.log('✔ built:', kib(['openwebcontainer.js', 'owc-kernel.js', 'owc-runtime.js', 'owc-sw.js', 'owc_wasm_bg.wasm', 'owc-sqlite3.wasm']));
 console.log('✔ demo:', kib(['demo.js', 'demo.css', ...Object.keys(monacoWorkers).map((w) => `monaco/${w}.js`)]));
 console.log(`✔ ${templateKeys.length} templates, examples: ${examples.join(', ')}`);

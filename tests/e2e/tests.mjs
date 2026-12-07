@@ -352,15 +352,15 @@ export const tests = [
         p.output.pipeTo(new WritableStream({ write: (d) => (out += d) }));
         const w = p.input.getWriter();
         const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-        const others = () => window.wc.stats().processes.map((x) => x.argv.join(' ')).filter((a) => a.includes('reraise') || a === 'cat');
+        const others = async () => (await window.wc.stats()).processes.map((x) => x.argv.join(' ')).filter((a) => a.includes('reraise') || a === 'cat');
         const results = [];
         for (const cmd of ['sh -c "node reraise.js"', 'node reraise.js | cat']) {
           await w.write(cmd + '\r');
           for (let i = 0; i < 50 && !out.endsWith('running\r\n'); i++) await wait(100);
-          const before = others();
+          const before = await others();
           await w.write('\x03');
           await wait(800);
-          results.push({ cmd, before, after: others() });
+          results.push({ cmd, before, after: await others() });
           out = '';
         }
         p.kill();
@@ -370,6 +370,81 @@ export const tests = [
         assert.ok(before.length >= 1, `${cmd}: nothing started`);
         assert.deepEqual(after, [], `${cmd}: still running after ^C`);
       }
+    },
+  },
+  {
+    // Every tab boots its own container behind the one Service Worker, which routes by container id.
+    // When the browser stops an idle Service Worker it forgets which tab owns which container and
+    // must find it again quickly, even though the other tabs never answer for it.
+    name: 'two tabs run separate containers (same port), also after a Service Worker restart',
+    timeout: 60000,
+    async fn(page) {
+      const ctx = page.context();
+      const tab2 = await ctx.newPage();
+      try {
+        await tab2.goto(page.url());
+        await tab2.waitForFunction(() => window.harnessReady);
+        await tab2.evaluate(async () => {
+          window.wc = await window.WebContainer.boot();
+        });
+        const serve = (p, name) =>
+          p.evaluate(async (name) => {
+            await window.wc.mount({ 'tabsrv.js': { file: { contents: `require('http').createServer((q, r) => r.end('hello from ${name}')).listen(3123)` } } });
+            const ready = new Promise((r) => {
+              const off = window.wc.on('server-ready', (port, url) => port === 3123 && (off(), r(url)));
+            });
+            window.tabServer = await window.wc.spawn('node', ['tabsrv.js']);
+            return ready;
+          }, name);
+        const [u1, u2] = await Promise.all([serve(page, 'tab 1'), serve(tab2, 'tab 2')]);
+        assert.notEqual(u1, u2);
+        const get = (p, u) => p.evaluate((u) => fetch(u).then((r) => r.text()), u);
+        assert.equal(await get(page, u1), 'hello from tab 1');
+        assert.equal(await get(tab2, u2), 'hello from tab 2');
+        const cdp = await ctx.newCDPSession(page);
+        await cdp.send('ServiceWorker.enable');
+        await cdp.send('ServiceWorker.stopAllWorkers');
+        for (const [p, u, name] of [[page, u1, 'tab 1'], [tab2, u2, 'tab 2']]) {
+          const t0 = Date.now();
+          assert.equal(await get(p, u), `hello from ${name}`);
+          assert.ok(Date.now() - t0 < 1000, `${name}: host lookup after the Service Worker restart took ${Date.now() - t0} ms`);
+        }
+        await page.evaluate(() => window.tabServer.kill());
+      } finally {
+        await tab2.close();
+      }
+    },
+  },
+  {
+    // The kernel runs in its own worker: CPU-heavy kernel work (here a native gzip over 24 MiB of
+    // random bytes) must not stall the page's event loop.
+    name: 'kernel work does not block the page',
+    timeout: 60000,
+    async fn(page) {
+      const r = await page.evaluate(async () => {
+        const wc = window.wc;
+        const big = new Uint8Array(24 << 20);
+        for (let i = 0; i < big.length; i += 65536) crypto.getRandomValues(big.subarray(i, i + 65536));
+        await wc.fs.writeFile('big.bin', big);
+        let last = performance.now();
+        let maxGap = 0;
+        const tick = setInterval(() => {
+          const now = performance.now();
+          maxGap = Math.max(maxGap, now - last);
+          last = now;
+        }, 5);
+        const t0 = performance.now();
+        const res = await window.run('gzip', ['-k', 'big.bin']);
+        const took = performance.now() - t0;
+        clearInterval(tick);
+        const gz = await wc.fs.stat('big.bin.gz');
+        await wc.fs.rm('big.bin');
+        await wc.fs.rm('big.bin.gz');
+        return { ...res, took, maxGap, gzSize: gz.size };
+      });
+      assert.equal(r.code, 0, r.out);
+      assert.ok(r.gzSize > 20 << 20, `unexpected gzip output size ${r.gzSize}`);
+      assert.ok(r.maxGap < Math.max(150, r.took / 4), `page stalled for ${Math.round(r.maxGap)} ms while the kernel worked for ${Math.round(r.took)} ms`);
     },
   },
   {
