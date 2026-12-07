@@ -1,5 +1,9 @@
 # 🚀 Getting started with Strapi
 
+> **Demo secrets:** `.env` is committed so the starter runs out of the box, which means its
+> `APP_KEYS`, JWT secrets and salts are public. Generate new ones (`.env.example` lists them)
+> before you deploy anything built from this template.
+
 Strapi comes with a full featured [Command Line Interface](https://docs.strapi.io/dev-docs/cli) (CLI) which lets you scaffold and manage your project in seconds.
 
 ### `develop`
