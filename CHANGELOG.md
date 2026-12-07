@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.5.0](https://github.com/jamiephan/openwebcontainer/compare/v0.4.0...v0.5.0) (2026-12-07)
+
+
+### ⚠ BREAKING CHANGES
+
+* **runtime:** wc.stats() now returns a Promise. owc-kernel.js is a new asset that must be served next to owc-runtime.js (new boot option: kernelUrl).
+
+### Features
+
+* **runtime:** run the kernel in a dedicated worker ([#22](https://github.com/jamiephan/openwebcontainer/issues/22)) ([6bcbaa1](https://github.com/jamiephan/openwebcontainer/commit/6bcbaa16f730ecf7ad5f03a4129d4bdb01e58e55))
+
 ## [0.4.0](https://github.com/jamiephan/openwebcontainer/compare/v0.3.0...v0.4.0) (2026-12-07)
 
 
