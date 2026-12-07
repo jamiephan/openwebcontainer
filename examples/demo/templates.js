@@ -266,6 +266,27 @@ export const templates = {
     test: { port: 3000, expect: 'connected as' },
   },
 
+  // ------------------------------------------------------------------ AI
+  // Hand-written node:http chat servers that stream the reply to the page. They use Claude when
+  // ANTHROPIC_API_KEY is set and otherwise fall back to the framework's own mock model, so they
+  // run offline (and in CI) without a key.
+  'ai-sdk': {
+    label: 'Vercel AI SDK',
+    group: 'AI',
+    source: 'ai + @ai-sdk/anthropic (ai-sdk.dev/docs), mock model from ai/test',
+    open: 'index.js',
+    command: 'npm install && npm run dev',
+    test: { port: 3000, expect: 'MockLanguageModelV4' },
+  },
+  langchain: {
+    label: 'LangChain',
+    group: 'AI',
+    source: 'langchain + @langchain/anthropic (docs.langchain.com), FakeListChatModel from @langchain/core',
+    open: 'index.js',
+    command: 'npm install && npm run dev',
+    test: { port: 3000, expect: 'FakeListChatModel' },
+  },
+
   // ------------------------------------------------------------------ Node.js
   typescript: {
     label: 'TypeScript (tsx)',
