@@ -156,5 +156,5 @@ against Node 26's native implementation.
 | `--experimental-strip-types`, `--no-experimental-strip-types`, `--experimental-transform-types` | ✅ (see TypeScript) |
 | `--localstorage-file` | ✅ |
 | `--no-warnings`, `--title` | ✅ |
-| `--test` | 🟡 Runs `node:test` files. |
+| `--test` | 🟡 Runs the given test files or globs, or by default the files matching Node's patterns (`**/*.test.js`, `**/test/**/*.js`, …, TypeScript included), with one spec report. All files run in one process, as with `--test-isolation=none`, not one subprocess each. `--test-reporter` and the other `--test-*` options are ignored. |
 | `-C`/`--conditions`, `--watch`, `--inspect*`, `--permission`, `--run`, `--experimental-loader` | ❌ (accepted or ignored, no effect) |

@@ -683,7 +683,8 @@ function patchFunctionConstructor() {
     let referrer;
     for (const line of String(new Error().stack).split('\n').slice(1)) {
       const m = /(?:\(|at )(\S+?)(?::\d+){1,2}\)?$/.exec(line.trim());
-      if (m && m[1].startsWith(fsBase)) {
+      // Frames show container paths (stack traces are mapped back to them) or VFS module URLs.
+      if (m && (m[1].startsWith(fsBase) || m[1].startsWith('/'))) {
         referrer = m[1];
         break;
       }
