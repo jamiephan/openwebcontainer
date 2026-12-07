@@ -38,6 +38,16 @@ export const templates = {
     command: 'npm install && npm run dev',
     test: { port: 5173, expect: 'SvelteKit app' },
   },
+  'react-router': {
+    label: 'React Router (framework)',
+    group: 'Full-stack',
+    // React Router 7: `react-router dev` 8 relaunches itself as `node --conditions=development`,
+    // and the container's module resolver does not support custom conditions yet
+    source: 'npx create-react-router@7',
+    open: 'app/routes/home.tsx',
+    command: 'npm install && npm run dev',
+    test: { port: 5173, expect: "What's next?" },
+  },
   next: {
     label: 'Next.js',
     group: 'Full-stack',
@@ -95,6 +105,62 @@ export const templates = {
     command: 'npm install && npm run dev',
     test: { port: 5173, expect: 'Hello from Tailwind' },
   },
+  solid: {
+    label: 'Solid',
+    group: 'Frontend (Vite)',
+    source: 'npm create vite@latest -- --template solid',
+    open: 'src/App.jsx',
+    command: 'npm install && npm run dev',
+    test: { port: 5173, expect: 'Count is 0' },
+  },
+  preact: {
+    label: 'Preact',
+    group: 'Frontend (Vite)',
+    source: 'npm create vite@latest -- --template preact',
+    open: 'src/app.jsx',
+    command: 'npm install && npm run dev',
+    test: { port: 5173, expect: 'Count is 0' },
+  },
+  lit: {
+    label: 'Lit',
+    group: 'Frontend (Vite)',
+    source: 'npm create vite@latest -- --template lit',
+    open: 'src/my-element.js',
+    command: 'npm install && npm run dev',
+    test: { port: 5173, expect: 'Count is 0' },
+  },
+  qwik: {
+    label: 'Qwik',
+    group: 'Frontend (Vite)',
+    source: 'npm create vite@latest -- --template qwik',
+    open: 'src/app.jsx',
+    command: 'npm install && npm run dev',
+    test: { port: 5173, expect: 'Count is 0' },
+  },
+
+  // ------------------------------------------------------------------ frontend (other build tools)
+  angular: {
+    label: 'Angular',
+    group: 'Frontend',
+    // changes: `"analytics": false` in angular.json (what `ng analytics disable` writes), so the
+    // first `ng serve` in the terminal doesn't stop at the usage-data prompt
+    source: 'npx @angular/cli@latest new ng-app --defaults',
+    open: 'src/app/app.html',
+    command: 'npm install && npm start',
+    test: { port: 4200, expect: 'Congratulations! Your app is running.' },
+  },
+
+  // ------------------------------------------------------------------ docs & tooling
+  storybook: {
+    label: 'Storybook (React)',
+    group: 'Docs & tooling',
+    // `--features docs a11y`: the default feature set also adds the Vitest addon, which runs
+    // stories in a Playwright-driven browser, and AI agent skills
+    source: 'npm create vite@latest -- --template react && npx storybook@latest init --features docs a11y',
+    open: 'src/stories/Button.jsx',
+    command: 'npm install && npm run storybook',
+    test: { port: 6006, expect: 'Configure your project' },
+  },
 
   // ------------------------------------------------------------------ backend
   express: {
@@ -119,6 +185,14 @@ export const templates = {
     open: 'src/index.ts',
     command: 'npm install && npm run dev',
     test: { port: 3000, expect: 'Hello Hono!' },
+  },
+  nest: {
+    label: 'NestJS',
+    group: 'Backend & APIs',
+    source: 'npx @nestjs/cli@latest new --package-manager npm --skip-git',
+    open: 'src/app.service.ts',
+    command: 'npm install && npm run start:dev',
+    test: { port: 3000, expect: 'Hello World!' },
   },
   koa: {
     label: 'Koa',

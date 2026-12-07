@@ -4,6 +4,8 @@ import { templates, fetchTemplate } from './templates.js';
 import { tabs, newTab, closeTab, closeAllTabs, attachTerminals, selectTab, initTerminals, showError, runInFirstTab } from './terminals.js';
 import { createEditor } from './editor.js';
 import { createExplorer } from './explorer.js';
+import { createQuickOpen } from './quickopen.js';
+import { initLayout, narrow } from './layout.js';
 
 const $ = (id) => document.getElementById(id);
 const status = (text, ok = false) => {
@@ -32,6 +34,10 @@ function populateTemplates(select) {
   }
 }
 populateTemplates($('template'));
+const layout = initLayout({
+  // Monaco and xterm measure themselves (automaticLayout / ResizeObserver) once their pane shows.
+  onView: (view) => view === 'terminal' && tabs.length && selectTab(tabs.find((t) => t.el.classList.contains('active')) ?? tabs[0]),
+});
 
 // ---------------------------------------------------------------------------
 // Preview pane: an iframe, covered by a placeholder until a server is ready.
@@ -123,6 +129,7 @@ async function boot() {
     if (instance !== wc) return;
     showPreview(url);
     status(`server ready on :${port}`, true);
+    layout.badge('preview');
   });
   instance.on('port', (port, type, url) => {
     if (instance !== wc || type !== 'close' || url !== previewUrl) return;
@@ -153,6 +160,15 @@ const editor = createEditor({
   status,
   onDirtyChange: () => explorer?.decorate(),
   onDownload: (path) => explorer.download(path),
+  onQuickOpen: () => quickOpen.show(),
+});
+const quickOpen = createQuickOpen({
+  wc: container,
+  open: (path) => {
+    explorer.openFile(path, !narrow.matches);
+    layout.setView('editor');
+  },
+  recent: () => editor.openPaths.reverse(),
 });
 const explorer = createExplorer({
   wc: container,
@@ -164,17 +180,27 @@ const explorer = createExplorer({
     if (tabs[0]?.writer) await tabs[0].writer.write('\x03');
   },
 });
-window.demo = { tabs, newTab, closeTab, selectTab, editor, explorer, loadTemplate };
+window.demo = { tabs, newTab, closeTab, selectTab, editor, explorer, loadTemplate, layout, quickOpen };
+
+// Narrow screens: opening a file from the tree switches to the editor.
+$('tree').addEventListener('click', (e) => {
+  const li = e.target.closest('li.row');
+  if (narrow.matches && li?.dataset.path && !li.dataset.dir && !e.target.closest('.more')) layout.setView('editor');
+});
 
 let switching = false;
 let booted = false; // the first template loads into the container booted above
+let loaded = null; // key of the template currently loaded
 
 async function loadTemplate(name) {
   const t = templates[name];
   if (!t) return status(`unknown template "${name}"`);
   if (switching) return;
   const dirty = editor.dirtyPaths();
-  if (dirty.length && !confirm(`Discard unsaved changes in ${dirty.join(', ')}?`)) return;
+  if (dirty.length && !confirm(`Discard unsaved changes in ${dirty.join(', ')}?`)) {
+    if (loaded) $('template').value = loaded;
+    return;
+  }
   const label = t.label ?? name;
   switching = true;
   $('load').disabled = $('template').disabled = true;
@@ -185,6 +211,7 @@ async function loadTemplate(name) {
       files = await fetchTemplate(name);
     } catch (e) {
       console.error(e);
+      if (loaded) $('template').value = loaded;
       return status(`could not load template "${name}": ${e.message}`);
     }
     // Full switch: stop everything and start over in a fresh container.
@@ -202,6 +229,7 @@ async function loadTemplate(name) {
     if (t.command && t.server !== false) clearPreview(`Starting ${label}… the preview appears when its server is ready.`, { busy: true });
     else clearPreview('This template starts no web server: its output is in the terminal. Run a server there to preview it.');
     await wc.mount(files);
+    loaded = name;
     await explorer.render();
     status(`loaded ${label}`, true);
     const open = t.open ?? ['package.json', 'README.md'].find((f) => f in files) ?? Object.keys(files).find((f) => files[f].file);
@@ -224,6 +252,8 @@ async function loadTemplate(name) {
   }
 }
 
+// Picking a template loads it; the restart button reloads the current one from scratch.
+$('template').addEventListener('change', () => loadTemplate($('template').value));
 $('load').onclick = () => loadTemplate($('template').value);
 
 const requested = new URLSearchParams(location.search).get('template');

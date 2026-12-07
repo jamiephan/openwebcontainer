@@ -1,0 +1,18 @@
+{
+  "name": "qwik-app",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "serve dist"
+  },
+  "devDependencies": {
+    "serve": "^14.2.8",
+    "vite": "^8.4.0"
+  },
+  "dependencies": {
+    "@builder.io/qwik": "^1.20.4"
+  }
+}

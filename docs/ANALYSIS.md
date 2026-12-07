@@ -1,8 +1,8 @@
 # How WebContainers work — a technical analysis
 
-This document analyses StackBlitz **WebContainers** (<https://webcontainers.io>), the
-technology that runs Node.js toolchains entirely inside a browser tab, and explains how each
-mechanism is reproduced in **OpenWebContainer** (OWC).
+This document analyses StackBlitz **WebContainers** (<https://webcontainers.io>), which run
+Node.js toolchains inside a browser tab. It also explains how OpenWebContainer (OWC) reproduces
+each mechanism.
 
 Sources, and how much to trust each statement:
 
@@ -183,7 +183,7 @@ WebAssembly builds where they exist (e.g. `esbuild` → `esbuild-wasm`, `rollup`
 | SAB/Atomics syscalls | `src/runtime/rt.js` (worker) ⇄ `OwcKernel.syscall()`; 4 MiB shared buffer with chunked large responses |
 | Processes = workers | `Kernel::spawn` → `Host::spawn_worker` (module workers running `owc-runtime.js`) or native Rust processes |
 | jsh | `crates/owc-core/src/shell` — POSIX-ish parser/executor, line editor, completion, history |
-| coreutils | `crates/owc-core/src/builtins.rs` (ls, cat, cp, grep, find, sort, curl, … ~70 commands) as native processes |
+| coreutils | `crates/owc-core/src/builtins.rs` (coreutils: ls, cat, cp, grep, find, sort, curl, …) and `crates/owc-core/src/applets/` (busybox-style: sed, awk, tar, gzip, xxd, …), over 140 commands in total, run as native processes |
 | In-memory FS | `crates/owc-core/src/vfs.rs` — inode VFS with symlinks/hard links, watchers, JSON & binary snapshots |
 | Module loading | CJS loader in `src/runtime/loader.js`; **native browser ESM** served by the Service Worker with specifiers rewritten in Rust (`crates/owc-jsmod`, a lexer that agrees with Node's `es-module-lexer`/`cjs-module-lexer` on 26.6k real npm files) |
 | Node builtins | `packages/openwebcontainer/src/node/*` (fs, http, net, child_process, crypto & zlib backed by Rust, util.inspect ported from Node, …) |
@@ -202,4 +202,5 @@ Notable deliberate differences:
   untrusted code, serve OWC from a dedicated origin.
 * **Native ESM instead of transpiling.** OWC loads ES modules with the browser's own module
   loader, so ESM semantics are exact rather than emulated.
-* **Node 20 semantics.** `require(esm)` throws `ERR_REQUIRE_ESM`, as in Node 20.
+* **Node 26 semantics.** OWC reports and emulates Node.js 26.14.0, including `require(esm)` and
+  TypeScript type stripping (see [NODE_COMPAT.md](NODE_COMPAT.md)).

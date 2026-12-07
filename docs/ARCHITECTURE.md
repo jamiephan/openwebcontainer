@@ -1,5 +1,8 @@
 # OpenWebContainer architecture
 
+This document covers how the pieces fit together. For the public API and hosting setup, see the
+[README](../README.md). For per-module Node.js status, see [NODE_COMPAT.md](NODE_COMPAT.md).
+
 ```
  host page (main thread)                       process workers (one per Node process + one per thread)
 ┌───────────────────────────────────────────────┐        ┌──────────────────────────────────────┐
@@ -257,7 +260,7 @@ hooks; `npx` runs local bins or installs into `/home/.npm/_npx/<pkg>`.
   need synchronous replies from a worker (synckit) fail.
 * `cluster`, `dgram`, an HTTP/2 transport (the `http2` module surface exists), crypto ciphers/signatures are not
   implemented yet (clear `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` errors).
-* The filesystem is in memory; persist via `export()`/`mount()` snapshots.
-* Kernel runs on the host page's main thread — very CPU-heavy kernel work (huge `npm install`s)
-  can cause jank; moving it into a dedicated worker is a planned improvement.
+* The filesystem is in memory. Persist it with `export()`/`mount()` snapshots.
+* The kernel runs on the host page's main thread, so very CPU-heavy kernel work (huge
+  `npm install`s) can cause jank. Moving it into a dedicated worker is planned.
 * Git is a stub.

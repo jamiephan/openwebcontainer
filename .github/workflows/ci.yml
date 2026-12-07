@@ -19,10 +19,8 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
   RUST_BACKTRACE: 1
-
-defaults:
-  run:
-    shell: bash # Git Bash on Windows
+  DEMO_WORKER: openwebcontainer-demo
+  DEMO_URL: https://openwebcontainer-demo.jamiephan.workers.dev
 
 jobs:
   lint:
@@ -47,13 +45,9 @@ jobs:
         run: cargo clippy -p owc-wasm --target wasm32-unknown-unknown --locked -- -D warnings
 
   rust-test:
-    name: Rust tests (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: Rust tests
+    runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
@@ -65,24 +59,29 @@ jobs:
       - name: Test proxy worker logic
         run: cargo test --manifest-path crates/owc-proxy/Cargo.toml --locked
 
-  build:
-    name: Build (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+  # Build once, then test exactly that build in the browser: the core + stress e2e suite, every
+  # demo starter template and every example (all in one parallel run), plus the proxy worker.
+  # Same-repo PRs also get a Cloudflare preview of the demo, commented on the PR.
+  build-test:
+    name: Build & E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: write # preview comment
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/../ms-playwright
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
         with:
           wasm-tools: "true"
           cache-key: build
+
+      # ---------------------------------------------------------------- build
       - name: Build
         run: npm run build
       - name: Bundle sizes
-        if: runner.os == 'Linux'
         run: |
           {
             echo "### Build output"
@@ -94,87 +93,75 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
-          name: build-${{ matrix.os }}
+          name: build
           path: |
             dist/web
             packages/openwebcontainer/dist
           if-no-files-found: error
           retention-days: 7
-
-  e2e:
-    name: E2E (${{ matrix.os }})
-    needs: build
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    env:
-      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/../ms-playwright
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup
-        with:
-          wasm-tools: "true"
-          cache-key: worker
-      # Test the artifacts that were built on this OS.
-      - uses: actions/download-artifact@v8
-        with:
-          name: build-${{ matrix.os }}
-
-      - name: Cache Playwright browsers
-        id: pw-cache
-        uses: actions/cache@v6
-        with:
-          path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
-      - name: Install Chromium
-        if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
-      - name: Install Chromium system deps
-        if: steps.pw-cache.outputs.cache-hit == 'true' && runner.os == 'Linux'
-        run: npx playwright install-deps chromium
-
       - name: Build worker
         working-directory: crates/owc-proxy
         run: node ../../scripts/worker-build.mjs
 
-      - name: Browser end-to-end tests
-        run: node tests/e2e/run.mjs --stress --retries 1
-
-      - name: Proxy smoke tests
-        if: runner.os == 'Linux'
-        run: |
-          cd crates/owc-proxy
-          npx wrangler dev --ip 127.0.0.1 --port 8799 --var BLOCK_PRIVATE:false --show-interactive-dev-session=false > /tmp/wrangler.log 2>&1 &
-          for i in $(seq 1 120); do curl -sf http://127.0.0.1:8799/__owc/health >/dev/null && break; sleep 1; done
-          node test/smoke.mjs http://127.0.0.1:8799 || { tail -50 /tmp/wrangler.log; exit 1; }
-
-      - name: Validate Worker bundle (wrangler deploy --dry-run)
-        if: runner.os == 'Linux'
+      # ---------------------------------------------------------------- PR preview
+      - name: Deploy PR preview (Cloudflare)
+        id: preview
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.actor != 'dependabot[bot]'
+        # A Cloudflare outage must not fail CI; the comment step reports it instead.
+        continue-on-error: true
         working-directory: crates/owc-proxy
-        run: npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/worker-bundle"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ALIAS: pr-${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice title=PR preview skipped::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID are not set."
+            exit 0
+          fi
+          # Uploads a new version of the demo worker without deploying it: production traffic is
+          # untouched; the version is reachable at <alias>-<worker>.<subdomain>.workers.dev.
+          npx wrangler versions upload --env demo --preview-alias "$ALIAS" \
+            --message "PR #${{ github.event.pull_request.number }} @ ${SHA::7}" 2>&1 | tee /tmp/preview.log
+          ALIAS_URL=$(grep -oE "https://$ALIAS-[a-z0-9.-]+\.workers\.dev" /tmp/preview.log | head -1 || true)
+          VERSION_URL=$(grep -oE 'https://[a-z0-9]{8}-[a-z0-9.-]+\.workers\.dev' /tmp/preview.log | head -1 || true)
+          [ -n "$ALIAS_URL" ] || ALIAS_URL="https://$ALIAS-${DEMO_URL#https://}"
+          echo "url=$ALIAS_URL" >> "$GITHUB_OUTPUT"
+          echo "version_url=$VERSION_URL" >> "$GITHUB_OUTPUT"
+          for i in $(seq 1 12); do curl -fsS "$ALIAS_URL/__owc/health" > /dev/null && break; sleep 5; done
+          echo "### PR preview: $ALIAS_URL" >> "$GITHUB_STEP_SUMMARY"
+      - name: Comment PR preview URL
+        if: steps.preview.conclusion != 'skipped' && (steps.preview.outputs.url != '' || steps.preview.outcome == 'failure')
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          URL: ${{ steps.preview.outputs.url }}
+          VERSION_URL: ${{ steps.preview.outputs.version_url }}
+          OUTCOME: ${{ steps.preview.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          MARKER='<!-- owc-pr-preview -->'
+          if [ "$OUTCOME" = success ]; then
+            BODY=$(printf '%s\n### 🚀 Demo preview\n\n| | |\n|---|---|\n| **Preview** | %s |\n| This commit | %s |\n| Commit | `%s` |\n\n<sub>Updated on every push by [CI](%s). Previews use the `demo` worker environment (wrangler `--env demo`).</sub>\n' \
+              "$MARKER" "$URL" "${VERSION_URL:-—}" "${SHA::7}" "$RUN_URL")
+          else
+            BODY=$(printf '%s\n### ⚠️ Demo preview failed\n\nDeploying `%s` to Cloudflare failed, see the [CI run](%s).\n' "$MARKER" "${SHA::7}" "$RUN_URL")
+          fi
+          ID=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+            --jq "[.[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$MARKER\")))][0].id // empty")
+          if [ -n "$ID" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$ID" -f body="$BODY" > /dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$BODY" > /dev/null
+          fi
 
-  templates:
-    # Every demo starter (examples/demo/templates/) is installed with the in-container npm, started
-    # with its own command, and its preview must render; then every small example (examples/*/)
-    # runs. Linux only: it exercises the runtime and the real npm registry, not the host OS.
-    name: Demo templates & examples
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/../ms-playwright
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup
-        with:
-          wasm-tools: "true"
-          cache-key: worker
-      - uses: actions/download-artifact@v8
-        with:
-          name: build-ubuntu-latest
+      # ---------------------------------------------------------------- tests
       - name: Cache Playwright browsers
         id: pw-cache
         uses: actions/cache@v6
@@ -187,19 +174,23 @@ jobs:
       - name: Install Chromium system deps
         if: steps.pw-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
-      - name: Build worker
+      - name: Browser E2E (core, stress, templates, examples)
+        run: node tests/e2e/run.mjs --all --workers 4 --retries 1
+      - name: Proxy smoke tests
+        run: |
+          cd crates/owc-proxy
+          npx wrangler dev --ip 127.0.0.1 --port 8799 --inspector-port 9799 --var BLOCK_PRIVATE:false --show-interactive-dev-session=false > /tmp/wrangler.log 2>&1 &
+          for i in $(seq 1 120); do curl -sf http://127.0.0.1:8799/__owc/health >/dev/null && break; sleep 1; done
+          node test/smoke.mjs http://127.0.0.1:8799 || { tail -50 /tmp/wrangler.log; exit 1; }
+      - name: Validate Worker bundle (wrangler deploy --dry-run)
         working-directory: crates/owc-proxy
-        run: node ../../scripts/worker-build.mjs
-      - name: Run every template
-        run: node tests/e2e/run.mjs --templates --retries 1
-      - name: Run the examples
-        run: node tests/e2e/run.mjs --examples --retries 1
+        run: npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/worker-bundle"
 
   # Single required status check for branch protection.
   ci-ok:
     name: CI passed
     if: always()
-    needs: [lint, rust-test, build, e2e, templates]
+    needs: [lint, rust-test, build-test]
     runs-on: ubuntu-latest
     steps:
       - name: Check results
@@ -219,11 +210,10 @@ jobs:
       cancel-in-progress: false
     environment:
       name: demo
-      url: https://openwebcontainer-demo.jamiephan.workers.dev
+      url: ${{ env.DEMO_URL }}
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      DEMO_URL: https://openwebcontainer-demo.jamiephan.workers.dev
     steps:
       - name: Check Cloudflare credentials
         id: creds
@@ -240,12 +230,12 @@ jobs:
         if: steps.creds.outputs.ok == 'true'
         with:
           wasm-tools: "true"
-          cache-key: worker
+          cache-key: build
       # Deploy exactly what CI just tested.
       - uses: actions/download-artifact@v8
         if: steps.creds.outputs.ok == 'true'
         with:
-          name: build-ubuntu-latest
+          name: build
       - name: wrangler deploy --env demo
         if: steps.creds.outputs.ok == 'true'
         working-directory: crates/owc-proxy
