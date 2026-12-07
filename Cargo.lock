@@ -363,7 +363,7 @@ dependencies = [
 
 [[package]]
 name = "owc-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "base64",
  "flate2",
@@ -381,11 +381,11 @@ dependencies = [
 
 [[package]]
 name = "owc-jsmod"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "owc-wasm"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "console_error_panic_hook",
  "flate2",

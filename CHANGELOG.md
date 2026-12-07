@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0](https://github.com/jamiephan/openwebcontainer/compare/v0.5.0...v0.6.0) (2026-12-07)
+
+
+### Features
+
+* **demo:** add VitePress, Starlight and Vitest templates, plus Node compat fixes ([#24](https://github.com/jamiephan/openwebcontainer/issues/24)) ([c8ca2b9](https://github.com/jamiephan/openwebcontainer/commit/c8ca2b960d8377dd650d5607c75b8c98cee72bb5))
+* example source view, 10 new examples, 9 new demo templates ([#27](https://github.com/jamiephan/openwebcontainer/issues/27)) ([de25a55](https://github.com/jamiephan/openwebcontainer/commit/de25a5577277d79791e766878170076631973265))
+
 ## [0.5.0](https://github.com/jamiephan/openwebcontainer/compare/v0.4.0...v0.5.0) (2026-12-07)
 
 
