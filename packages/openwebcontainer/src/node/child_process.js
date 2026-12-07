@@ -5,6 +5,7 @@ import { Readable, Writable } from './stream.js';
 import { Buffer } from './buffer.js';
 import { sys, sysRaw, msg, on, ref, unref } from '../runtime/rt.js';
 import process from '../runtime/process-core.js';
+import { encodeIpc, decodeIpc } from '../runtime/ipc.js';
 
 const children = new Map();
 
@@ -22,14 +23,14 @@ on('childExit', (m) => {
   const c = children.get(m.pid);
   if (c) c._onExit(m.code, m.signal);
 });
-// IPC (fork / stdio 'ipc'): JSON text, Node's default 'json' serialization.
-const utf8 = new TextDecoder();
+// IPC (fork / stdio 'ipc'): JSON text (Node's default 'json' serialization), or structured clone
+// semantics with `serialization: 'advanced'` (runtime/structured.js).
 on('childIpc', (m, bin) => {
   const c = children.get(m.pid);
   if (!c || !c.connected) return;
   let value;
   try {
-    value = JSON.parse(utf8.decode(bin));
+    value = decodeIpc(c._ipcMode, bin);
   } catch {
     return;
   }
@@ -120,7 +121,8 @@ export class ChildProcess extends EventEmitter {
     if (ipc >= 0) {
       // How Node tells the child it has an IPC channel (the kernel keys off this too).
       env.NODE_CHANNEL_FD = String(ipc);
-      env.NODE_CHANNEL_SERIALIZATION_MODE = 'json';
+      this._ipcMode = opts.serialization === 'advanced' ? 'advanced' : 'json';
+      env.NODE_CHANNEL_SERIALIZATION_MODE = this._ipcMode;
     }
     let r;
     try {
@@ -265,7 +267,7 @@ export class ChildProcess extends EventEmitter {
       return false;
     }
     // Passing sockets/servers (handles) between processes is not supported; the message still goes.
-    msg('ipcSend', { pid: this.pid }, new TextEncoder().encode(JSON.stringify(message)));
+    msg('ipcSend', { pid: this.pid }, encodeIpc(this._ipcMode, message));
     if (cb) process.nextTick(cb, null);
     return true;
   }

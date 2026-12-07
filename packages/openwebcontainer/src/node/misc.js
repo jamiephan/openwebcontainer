@@ -6,6 +6,7 @@ import { Buffer } from './buffer.js';
 import { rt } from '../runtime/rt.js';
 import process from '../runtime/process-core.js';
 import { ReadStream as TtyReadStream, WriteStream as TtyWriteStream } from '../runtime/stdio.js';
+import { serialize as structuredSerialize, deserialize as structuredDeserialize } from '../runtime/structured.js';
 
 // ---------------------------------------------------------------- console
 const kCounts = Symbol('counts');
@@ -122,13 +123,14 @@ export const tty = {
 };
 
 // ---------------------------------------------------------------- vm
+// Contexts are not separate realms (a worker cannot create one): code runs against the context
+// object through `with`, with `this` bound to it like a context's global object.
 const kContext = Symbol('vm.context');
+const vmConstants = { USE_MAIN_CONTEXT_DEFAULT_LOADER: Symbol('vm_dynamic_import_main_context_default'), DONT_CONTEXTIFY: Symbol('vm_context_no_contextify') };
 function runInContextObject(code, ctx, filename) {
-  const keys = Object.keys(ctx).filter((k) => /^[A-Za-z_$][\w$]*$/.test(k));
   // eslint-disable-next-line no-new-func
   const fn = new Function('__ctx', `with (__ctx) { return eval(${JSON.stringify(code + (filename ? `\n//# sourceURL=${filename}` : ''))}); }`);
-  void keys;
-  return fn(ctx);
+  return fn.call(ctx, ctx);
 }
 export class Script {
   constructor(code, opts = {}) {
@@ -149,6 +151,9 @@ export class Script {
   }
 }
 export function createContext(obj = {}) {
+  // `vm.createContext(vm.constants.DONT_CONTEXTIFY)` (Node 22.8+) returns a new, ordinary global
+  // object instead of contextifying one (jsdom 27 builds its window on it).
+  if (obj === vmConstants.DONT_CONTEXTIFY) obj = {};
   Object.defineProperty(obj, kContext, { value: true, enumerable: false });
   return obj;
 }
@@ -164,7 +169,7 @@ export const vm = {
     return new Function(...params, code + (opts.filename ? `\n//# sourceURL=${opts.filename}` : ''));
   },
   measureMemory: () => Promise.resolve({ total: { jsMemoryEstimate: 0, jsMemoryRange: [0, 0] } }),
-  constants: { USE_MAIN_CONTEXT_DEFAULT_LOADER: Symbol('vm_dynamic_import_main_context_default'), DONT_CONTEXTIFY: Symbol('vm_context_no_contextify') },
+  constants: vmConstants,
 };
 
 // ---------------------------------------------------------------- perf_hooks
@@ -241,8 +246,12 @@ export const v8 = {
   },
   setFlagsFromString() {},
   cachedDataVersionTag: () => 0,
-  serialize: (v) => Buffer.from(JSON.stringify(v)),
-  deserialize: (b) => JSON.parse(Buffer.from(b).toString()),
+  // Structured clone semantics like V8's serializer (not its wire format).
+  serialize: (v) => {
+    const u8 = structuredSerialize(v);
+    return Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength);
+  },
+  deserialize: (b) => structuredDeserialize(b),
   isStringOneByteRepresentation: (s) => /^[\x00-\xff]*$/.test(s),
   startupSnapshot: { isBuildingSnapshot: () => false },
 };

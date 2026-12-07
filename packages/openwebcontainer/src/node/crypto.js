@@ -33,7 +33,13 @@ export class Hash extends Transform {
     try {
       this._h = _inner || new rt.wasm.Hasher(this._alg);
     } catch {
-      throw Object.assign(new Error('Digest method not supported'), { code: 'ERR_CRYPTO_INVALID_DIGEST' });
+      // As in Node 17+ (OpenSSL 3): legacy digests are "unsupported" with an OpenSSL code, which
+      // libraries check to fall back to their own implementation (loader-utils/webpack 4: md4);
+      // unknown names are plain errors without a code.
+      if (/^(md4|whirlpool)$/i.test(String(algorithm))) {
+        throw Object.assign(new Error('error:0308010C:digital envelope routines::unsupported'), { code: 'ERR_OSSL_EVP_UNSUPPORTED', library: 'digital envelope routines', reason: 'unsupported' });
+      }
+      throw new Error('Digest method not supported');
     }
     this._done = false;
   }

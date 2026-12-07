@@ -1,5 +1,6 @@
 [
   { "name": "child_process.fork IPC", "dir": "ipc", "cmd": "node parent.js" },
+  { "name": "advanced IPC serialization and v8.serialize", "dir": "ipc-advanced", "cmd": "node parent.cjs" },
   { "name": "require(esm) basics", "dir": "require-esm", "cmd": "node main.cjs" },
   { "name": "require(esm) live bindings, cycles, re-exports", "dir": "require-esm", "cmd": "node main2.cjs", "expected": "expected2.txt" },
   { "name": "AsyncLocalStorage across await/timers/promises", "dir": "async-local-storage", "cmd": "node als.js", "sort": true },

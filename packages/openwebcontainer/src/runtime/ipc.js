@@ -1,16 +1,26 @@
 // Child side of a Node IPC channel (child_process.fork / stdio 'ipc').
 // The parent sets NODE_CHANNEL_FD; the kernel routes `ipcSend` / `ipcDisconnect` messages between
-// the two processes. Payloads are JSON text (Node's default 'json' serialization).
+// the two processes. Payloads are JSON text (Node's default 'json' serialization), or, when the
+// parent asked for `serialization: 'advanced'`, structured clone data (./structured.js).
 import { msg, on, ref, unref } from './rt.js';
+import { serialize, deserialize } from './structured.js';
+
+const toUtf8 = new TextEncoder();
+const fromUtf8 = new TextDecoder();
+/** Encode an IPC message for the channel's serialization mode ('json' or 'advanced'). */
+export function encodeIpc(mode, value) {
+  return mode === 'advanced' ? serialize(value) : toUtf8.encode(JSON.stringify(value));
+}
+export function decodeIpc(mode, bytes) {
+  return mode === 'advanced' ? deserialize(bytes) : JSON.parse(fromUtf8.decode(bytes));
+}
 
 export function installIpc(process) {
   if (process.env.NODE_CHANNEL_FD === undefined) return;
   // Like Node: the variables are consumed at startup so grandchildren don't inherit the channel.
+  const mode = process.env.NODE_CHANNEL_SERIALIZATION_MODE === 'advanced' ? 'advanced' : 'json';
   delete process.env.NODE_CHANNEL_FD;
   delete process.env.NODE_CHANNEL_SERIALIZATION_MODE;
-
-  const encoder = new TextEncoder();
-  const decoder = new TextDecoder();
   let connected = true;
   // Node keeps the event loop alive while the channel has 'message'/'disconnect' listeners,
   // unless process.channel.unref() was called.
@@ -62,7 +72,7 @@ export function installIpc(process) {
         else process.nextTick(() => process.emit('error', e));
         return false;
       }
-      msg('ipcSend', {}, encoder.encode(JSON.stringify(message)));
+      msg('ipcSend', {}, encodeIpc(mode, message));
       if (cb) process.nextTick(cb, null);
       return true;
     },
@@ -96,7 +106,7 @@ export function installIpc(process) {
     if (!connected) return;
     let value;
     try {
-      value = JSON.parse(decoder.decode(bin));
+      value = decodeIpc(mode, bin);
     } catch {
       return;
     }
