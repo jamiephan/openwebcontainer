@@ -117,7 +117,7 @@ Every module in Node 26's `require('module').builtinModules` (plus the `node:`-o
 | Global | Status | Notes |
 |---|---|---|
 | `global`, `globalThis`, `process`, `Buffer`, `console`, timers, `queueMicrotask`, `structuredClone` | ✅ | |
-| `fetch`, `Request`, `Response`, `Headers`, `FormData` | ✅ | `localhost` URLs go to in-container servers; other URLs go through fetch or the owc-proxy. |
+| `fetch`, `Request`, `Response`, `Headers`, `FormData` | ✅ | `localhost` URLs go to in-container servers; other URLs go through fetch or the owc-proxy. A proxied `Response` reports the upstream `url` and `redirected`, not the proxy URL. |
 | `WebSocket`, `EventSource` | 🌐 | The browser's own implementations. |
 | `URL`, `URLSearchParams`, `TextEncoder`/`TextDecoder`, `AbortController`, `EventTarget`, `Event`, `MessageChannel`, `BroadcastChannel`, `Blob`, `File`, `crypto`, `CompressionStream`, Web Streams | 🌐 | |
 | `URLPattern` | 🌐 | Available when the browser provides it. |
