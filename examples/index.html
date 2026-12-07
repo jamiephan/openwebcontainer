@@ -7,15 +7,40 @@
   </head>
   <body>
     <h1>OpenWebContainer examples</h1>
-    <p>Small, single-purpose pages. Each one is an <code>index.html</code> plus a <code>main.js</code> you can read top to bottom.</p>
-    <ul>
-      <li><a href="hello-node/">Hello, Node</a> — boot, mount, spawn <code>node</code>, read output and the exit code</li>
-      <li><a href="express-preview/">Express + preview</a> — <code>npm install</code>, run a server, show it in an iframe, <code>fetch()</code> it from the page</li>
-      <li><a href="terminal/">Interactive terminal</a> — xterm.js + the <code>jsh</code> shell on a pseudo terminal</li>
-      <li><a href="filesystem/">File system</a> — <code>wc.fs</code>, watching, <code>export()</code> and restoring with <code>mount()</code></li>
-      <li><a href="processes/">Processes</a> — stdin, env, cwd, pipelines, <code>child_process</code>, signals, exit codes</li>
-      <li><a href="vite-hmr/">Vite dev server + HMR</a> — edit files from the page and watch the preview hot-update</li>
+    <p>Small, single-purpose pages. Each one runs next to its own source: an <code>index.html</code>, a <code>main.js</code> you can read top to bottom, and the files it mounts into the container.</p>
+
+    <h2>Basics</h2>
+    <ul class="cards">
+      <li><a href="hello-node/"><b>Hello, Node</b><span>Boot, mount, spawn <code>node</code>, read output and the exit code</span></a></li>
+      <li><a href="processes/"><b>Processes</b><span>stdin, env, cwd, pipelines, <code>child_process</code>, signals, exit codes</span></a></li>
+      <li><a href="filesystem/"><b>File system</b><span><code>wc.fs</code>, watching, <code>export()</code> and restoring with <code>mount()</code></span></a></li>
+      <li><a href="terminal/"><b>Interactive terminal</b><span>xterm.js and the <code>jsh</code> shell on a pseudo terminal</span></a></li>
+      <li><a href="code-runner/"><b>Code playground</b><span>Edit and run a program, type into its stdin, stop it</span></a></li>
     </ul>
+
+    <h2>Servers and previews</h2>
+    <ul class="cards">
+      <li><a href="express-preview/"><b>Express + preview</b><span><code>npm install</code>, run a server, show it in an iframe, <code>fetch()</code> it from the page</span></a></li>
+      <li><a href="vite-hmr/"><b>Vite dev server + HMR</b><span>Edit files from the page and watch the preview hot-update</span></a></li>
+      <li><a href="websocket/"><b>WebSocket chat</b><span>A <code>ws</code> server and two browser clients chatting through it</span></a></li>
+    </ul>
+
+    <h2>Tools and data</h2>
+    <ul class="cards">
+      <li><a href="typescript/"><b>TypeScript</b><span>Run <code>.ts</code> files directly and type-check them with <code>tsc</code></span></a></li>
+      <li><a href="esbuild-bundle/"><b>Bundle with esbuild</b><span>Bundle and minify an app in the container, run the output in the page</span></a></li>
+      <li><a href="prettier/"><b>Format code with Prettier</b><span>Run an npm CLI on text from the page over stdin/stdout</span></a></li>
+      <li><a href="node-test/"><b>Testing with node:test</b><span><code>node --test</code> and its pass/fail summary</span></a></li>
+      <li><a href="sqlite/"><b>SQLite</b><span>Query a <code>node:sqlite</code> database from the page</span></a></li>
+      <li><a href="worker-threads/"><b>Worker threads</b><span>Split CPU-heavy work across <code>worker_threads</code></span></a></li>
+    </ul>
+
+    <h2>Files in and out</h2>
+    <ul class="cards">
+      <li><a href="upload-download/"><b>Upload and download</b><span>Mount files from your computer, download them or a <code>.tar.gz</code></span></a></li>
+      <li><a href="persistence/"><b>Persistence</b><span>Keep the project across reloads with IndexedDB</span></a></li>
+    </ul>
+
     <p>For a full IDE (editor, file tree, terminals, framework starters) see <a href="../">the demo</a>.</p>
   </body>
 </html>

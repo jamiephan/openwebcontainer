@@ -1,0 +1,6 @@
+fork 1
+online 1 online
+worker 1 bar undefined true undefined
+primary got 1 hi
+worker got kill
+exit 1 3 null dead []

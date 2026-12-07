@@ -1,0 +1,12 @@
+{
+  "name": "mongoose-node-sqlite",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "bson": "^7.3.4",
+    "mongoose": "^9.13.2"
+  }
+}

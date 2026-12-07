@@ -16,7 +16,7 @@ import { stripSource } from './typescript.js';
 import { builtinExportNames, getBuiltin } from './builtins.js';
 import { Buffer } from '../node/buffer.js';
 import util from '../node/util.js';
-import { Console } from '../node/misc.js';
+import { Console, setupClusterWorker } from '../node/misc.js';
 import http, { externalFetch } from '../node/http.js';
 import { isLocalHost, isHostService } from '../node/net.js';
 import { Readable } from '../node/stream.js';
@@ -371,6 +371,41 @@ function parseArgv(argv) {
   return o;
 }
 
+// Node's default `--test` patterns (TypeScript ones too, since types are stripped by default).
+const TEST_EXT = '{cjs,mjs,js,cts,mts,ts}';
+const TEST_PATTERNS = [`**/*.test.${TEST_EXT}`, `**/*-test.${TEST_EXT}`, `**/*_test.${TEST_EXT}`, `**/test-*.${TEST_EXT}`, `**/test.${TEST_EXT}`, `**/test/**/*.${TEST_EXT}`];
+
+/**
+ * `node --test [files or globs]`: runs the matching test files and prints one report. Node runs
+ * each file in a subprocess by default; here they all load into this process first, as with
+ * `--test-isolation=none`, and node:test reports once every file has registered its tests.
+ */
+async function runTests(args, execArgv) {
+  const fs = getBuiltin('fs');
+  const glob = (pattern) => fs.globSync(pattern, { exclude: ['**/node_modules'] });
+  const files = new Set();
+  for (const pattern of args.length ? args : TEST_PATTERNS) {
+    if (/[*?[{]/.test(pattern)) for (const f of glob(pattern)) files.add(f);
+    else if (fs.existsSync(pattern)) files.add(pattern);
+    else {
+      process._writeStderr(`Could not find '${pattern.startsWith('/') ? pattern : process.cwd() + '/' + pattern}'\n`);
+      return process.reallyExit(1);
+    }
+  }
+  setArgv(['/usr/local/bin/node'], execArgv);
+  const release = getBuiltin('test')._owcHold();
+  try {
+    for (const file of [...files].sort()) {
+      const main = resolveMain(file);
+      if (main.format === 'module' && !typeScriptOwnedByHook(main.path)) await runMainEsm(main.path);
+      else runMainCjs(main.path);
+    }
+  } finally {
+    release();
+  }
+  scheduleExitCheck();
+}
+
 function resolveMain(script) {
   const abs = script.startsWith('/') ? script : (process.cwd() === '/' ? '' : process.cwd()) + '/' + script;
   const r = sys('resolve', { spec: abs, from: process.cwd(), mode: 'require' });
@@ -542,7 +577,10 @@ async function boot(d) {
   rt.init = init;
   setupChannel(d.sab);
   configureProcess(init);
-  if (!d.thread) installIpc(process);
+  if (!d.thread) {
+    installIpc(process);
+    setupClusterWorker();
+  }
   setupStdio(init);
   if (d.thread) Object.defineProperty(process, 'stdin', { configurable: true, enumerable: true, get: () => rt.thread.stdin });
   installGlobals();
@@ -591,6 +629,8 @@ async function boot(d) {
 
   for (const r of opts.requires) Module.createRequire(process.cwd() + '/')(r);
   for (const im of opts.imports) await globalThis.__owc_import(process.cwd() + '/', im);
+
+  if (opts.test) return runTests([opts.script, ...opts.scriptArgs].filter((x) => x !== undefined), opts.execArgv);
 
   if (opts.evalCode !== null && opts.evalCode !== undefined) {
     setArgv(['/usr/local/bin/node', ...opts.scriptArgs.length || opts.script ? [opts.script, ...opts.scriptArgs].filter((x) => x !== undefined) : []], opts.execArgv);

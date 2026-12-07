@@ -7,10 +7,16 @@
   </head>
   <body>
     <h1>Express + preview</h1>
-    <p><code>npm install</code> a package, start an HTTP server and show it in an iframe. See <code>main.js</code>.</p>
-    <pre id="log"></pre>
-    <div class="row"><a id="open" target="_blank" rel="noopener" hidden>Open the preview in a new tab ↗</a></div>
-    <iframe id="preview" title="preview"></iframe>
+    <p><code>npm install</code> a package, start an HTTP server and show it in an iframe.</p>
+    <main class="ex">
+      <section class="ex-demo">
+        <pre id="log"></pre>
+        <div class="row"><a id="open" target="_blank" rel="noopener" hidden>Open the preview in a new tab ↗</a></div>
+        <iframe id="preview" title="preview"></iframe>
+      </section>
+      <aside id="code" aria-label="Source code"></aside>
+    </main>
+    <script type="module" src="../code-view.js"></script>
     <script type="module" src="main.js"></script>
   </body>
 </html>

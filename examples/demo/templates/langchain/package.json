@@ -1,0 +1,15 @@
+{
+  "name": "langchain-demo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch index.js",
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "@langchain/anthropic": "^1.6.7",
+    "@langchain/core": "^1.5.2",
+    "langchain": "^1.6.10"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "ai-sdk-demo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch index.js",
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.115",
+    "ai": "^7.1.1"
+  }
+}

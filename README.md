@@ -11,7 +11,7 @@ OpenWebContainer runs Node.js programs, `npm install`, a shell and real dev serv
 browser tab. The kernel is written in Rust and compiled to WebAssembly, and the public API is
 compatible with the core of [`@webcontainer/api`](https://webcontainers.io).
 
-**Live demo:** <https://openwebcontainer-demo.jamiephan.workers.dev> (deployed from `main`)
+**Live demo:** <https://owc-demo.jamiephan.net> (deployed from `main`)
 
 - [Node.js compatibility matrix](docs/NODE_COMPAT.md): per-module status against Node 26.14.0
 - [Architecture](docs/ARCHITECTURE.md): kernel, syscalls, module loading, networking, npm
@@ -281,7 +281,7 @@ an origin of its own ([security model](docs/ARCHITECTURE.md#security-model)).
 | Node.js | Emulates **v26.14.0**: CommonJS and native ESM (with `require(esm)`), TypeScript type stripping, `fs`, `http`/`https`/`net` (real HTTP/1.1 over virtual TCP), `child_process` (including `fork` with IPC and `execSync`), `worker_threads`, `node:wasi`, `node:sqlite`, `AsyncLocalStorage`, `crypto` hashes and `zlib` in Rust, and more. Per-module status: [NODE_COMPAT.md](docs/NODE_COMPAT.md). |
 | npm | `npm install/ci/uninstall/run/exec/init/ls/view`, `npx`, `pnpm`/`yarn` shims. Supports lockfile v3, peer deps and integrity checks. Native packages are swapped for their WASM builds: `esbuild`, `rollup`, napi-rs `wasm32-wasi` bindings (Rolldown, Tailwind oxide, oxc) and `lightningcss-wasm`. |
 | Shell | `jsh`: pipelines, redirections, heredocs, expansions, control flow, functions, job control, history and tab completion. Over 140 coreutils and busybox-style applets written in Rust (`grep`, `sed`, `awk`, `find`, `tar`, `gzip`, …). |
-| Frameworks | The demo has about 20 starter templates, each generated with the framework's own scaffolding CLI: Next.js, Nuxt, SvelteKit, Astro, Angular, Vite (React/Vue/Svelte), Fastify, Hono, Express and more. CI installs and renders every one of them ([`examples/demo/templates/`](examples/demo/templates/)). |
+| Frameworks | The demo has more than 30 starter templates, generated with each framework's own scaffolding CLI where there is one: Next.js, Nuxt, SvelteKit, Astro, Angular, Vite (React/Vue/Svelte), Storybook, VitePress, Three.js, Fastify, Hono, Express, the Vercel AI SDK, LangChain, Prisma, TypeORM, Mongoose and more. CI installs and renders every one of them ([`examples/demo/templates/`](examples/demo/templates/)). |
 
 **Not supported:** native addons and C/C++ builds (packages that have a WASM build work),
 `cluster`, `dgram`, an HTTP/2 transport, crypto ciphers and signatures (partial),

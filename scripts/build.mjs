@@ -104,8 +104,21 @@ await build({
   outdir: path.join(web, 'examples'),
   plugins: [owcExternal],
 });
-for (const f of ['index.html', 'style.css']) cpSync(path.join(root, 'examples', f), path.join(web, 'examples', f));
-for (const name of examples) cpSync(path.join(root, 'examples', name, 'index.html'), path.join(web, 'examples', name, 'index.html'));
+for (const f of ['index.html', 'style.css', 'code-view.js']) cpSync(path.join(root, 'examples', f), path.join(web, 'examples', f));
+for (const name of examples) {
+  const dir = path.join(root, 'examples', name);
+  // The example's own source files, shown next to it by code-view.js: main.js first, then index.html.
+  // Files other than main.js (which is bundled) are served as they are, e.g. code that main.js
+  // fetches and mounts into the container.
+  const order = (f) => ['main.js', 'index.html'].indexOf(f) >>> 0;
+  const names = readdirSync(dir, { withFileTypes: true })
+    .filter((e) => e.isFile() && !e.name.startsWith('.'))
+    .map((e) => e.name)
+    .sort((a, b) => order(a) - order(b) || a.localeCompare(b));
+  for (const f of names) if (f !== 'main.js') cpSync(path.join(dir, f), path.join(web, 'examples', name, f));
+  const files = Object.fromEntries(names.map((f) => [f, readFileSync(path.join(dir, f), 'utf8')]));
+  writeFileSync(path.join(web, 'examples', name, 'sources.json'), JSON.stringify({ files }));
+}
 cpSync(path.join(root, 'node_modules/@xterm/xterm/css/xterm.css'), path.join(web, 'xterm.css'));
 if (existsSync(path.join(root, 'tests/e2e/fixtures'))) cpSync(path.join(root, 'tests/e2e/fixtures'), path.join(web, 'test'), { recursive: true });
 writeFileSync(

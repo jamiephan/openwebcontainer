@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WebTorrent</title>
+  </head>
+  <body>
+    <main>
+      <h1>WebTorrent in the browser</h1>
+      <p class="hint">Open this page in two tabs: seed a file in one, paste its magnet link in the other.</p>
+
+      <section>
+        <h2>Seed a file</h2>
+        <label id="drop">
+          <input id="file" type="file" hidden />
+          Drop a file here or click to choose one
+        </label>
+        <textarea id="magnet-out" rows="3" readonly placeholder="The magnet link appears here"></textarea>
+      </section>
+
+      <section>
+        <h2>Download a magnet link</h2>
+        <form id="download">
+          <input id="magnet-in" placeholder="magnet:?xt=urn:btih:..." required />
+          <button type="submit">Download</button>
+        </form>
+      </section>
+
+      <p id="status">Peers connect over WebRTC through the default WebSocket trackers.</p>
+      <progress id="progress" max="1" value="0" hidden></progress>
+      <div id="output"></div>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

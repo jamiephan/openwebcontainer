@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Upload and download — OpenWebContainer</title>
+    <link rel="stylesheet" href="../style.css" />
+    <style>
+      #drop { border: 2px dashed #8886; border-radius: 8px; padding: 1.5rem; text-align: center; }
+      #drop.over { border-color: #3e7bfa; background: #3e7bfa18; }
+    </style>
+  </head>
+  <body>
+    <h1>Upload and download</h1>
+    <p>Mount files from your computer into the container with <code>mount()</code>, and get them back with <code>fs.readFile()</code> or as a <code>tar</code> archive.</p>
+    <main class="ex">
+      <section class="ex-demo">
+        <div id="drop">
+          Drop files here, or
+          <label><input id="pick" type="file" multiple /> </label>
+          <label>a folder: <input id="pick-dir" type="file" webkitdirectory /></label>
+        </div>
+        <table id="files"></table>
+        <div class="row"><button id="archive">Download uploads/ as .tar.gz</button></div>
+        <pre id="log"></pre>
+      </section>
+      <aside id="code" aria-label="Source code"></aside>
+    </main>
+    <script type="module" src="../code-view.js"></script>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>

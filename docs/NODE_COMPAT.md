@@ -29,10 +29,10 @@ Every module in Node 26's `require('module').builtinModules` (plus the `node:`-o
 | `async_hooks` | 🟡 | `AsyncLocalStorage` is complete and follows the context across `await`, including `withScope()` and `name` from Node 26. `AsyncResource` works. `createHook()` returns a hook object but its callbacks are never called. |
 | `buffer` | ✅ | Includes `isUtf8`, `isAscii`, `isLatin1` (new in Node 23.7), `File`, `Blob`, `resolveObjectURL` (always `undefined`). `SlowBuffer` is gone, as in Node 25+. |
 | `child_process` | ✅ | `spawn`, `exec`, `execFile`, `fork` (with IPC, `json` or `advanced` serialization), and the `*Sync` variants. Commands run in the kernel: other Node workers, the shell, npm, or coreutils. |
-| `cluster` | 🧩 | Primary-only shape. `fork()` throws. |
+| `cluster` | 🟡 | `fork()` starts workers with `child_process.fork()`: `isPrimary`/`isWorker`, `cluster.worker`, `workers`, `setupPrimary()`, worker messages and the `fork`/`online`/`message`/`disconnect`/`exit` events work. Servers are not shared through the primary: each worker listens on its own, so only one worker can listen on a given port, and `listening` is never emitted. |
 | `console` | ✅ | |
 | `constants` | ✅ | Matches Node 26.14.0 (adds `UV_FS_O_*` and `RSA_SSLV23_PADDING`). |
-| `crypto` | 🟡 | Hashes, HMAC, PBKDF2, HKDF, scrypt, random APIs (including `randomUUIDv7`), `checkPrime`/`generatePrime`, `webcrypto`/`subtle`, and `KeyObject`/secret keys work. Ciphers, signing and asymmetric keys are partial. Missing: `X509Certificate`, `Certificate`, DH/ECDH classes, `argon2*`, `encapsulate`/`decapsulate`, `createMac`/`getMacs`, `parsePKCS12`. `prng`, `rng`, `pseudoRandomBytes` are gone, as in Node 24+. |
+| `crypto` | 🟡 | Hashes, HMAC, PBKDF2, HKDF, scrypt, random APIs (including `randomUUIDv7`), `checkPrime`/`generatePrime`, `webcrypto`/`subtle`, and `KeyObject`/secret keys work. `createCipheriv`/`createDecipheriv` support AES-128/192/256 in ECB, CBC, CFB, OFB, CTR and GCM modes (in JavaScript, synchronous as in Node). Other ciphers, signing and asymmetric keys are partial. Missing: `X509Certificate`, `Certificate`, DH/ECDH classes, `argon2*`, `encapsulate`/`decapsulate`, `createMac`/`getMacs`, `parsePKCS12`. `prng`, `rng`, `pseudoRandomBytes` are gone, as in Node 24+. |
 | `dgram` | 🧩 | `createSocket()` throws: browsers have no UDP. |
 | `diagnostics_channel` | ✅ | Includes Node 26's `BoundedChannel`/`boundedChannel` and `Channel#withStoreScope`. |
 | `dns`, `dns/promises` | 🟡 | `lookup` resolves `localhost` locally and returns a placeholder for other hosts; real connections go through the proxy by hostname. Error-code constants are present. The record resolvers (`resolveMx`, `resolveTxt`, …) are not implemented. |
@@ -107,7 +107,7 @@ Every module in Node 26's `require('module').builtinModules` (plus the `node:`-o
 | `setUncaughtExceptionCaptureCallback`, `addUncaughtExceptionCaptureCallback`, `uncaughtException`, `unhandledRejection` | ✅ | |
 | `getBuiltinModule`, `loadEnvFile`, `finalization`, `ref`/`unref`, `setSourceMapsEnabled`/`sourceMapsEnabled` | ✅ | Source maps are not applied to stack traces. |
 | `dlopen` | ❌ | Native addons. |
-| `binding` | ❌ | Throws `ERR_INVALID_MODULE`, as Node does for unknown bindings. |
+| `binding` | 🟡 | Only the legacy `process.binding('constants')` (`{ os, fs, crypto, zlib, … }`), read by old `tmp` (in the Prisma CLI) and Emscripten's NODEFS (sharp's WebAssembly build). Other names throw `ERR_INVALID_MODULE`, as Node does for unknown bindings. |
 | `report` | 🧩 | Minimal `getReport()`. |
 | `permission` | ❌ | No permission model, so it is `undefined`, as when Node runs without `--permission`. |
 | `execve` | ❌ | A worker's program image cannot be replaced; throws `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`. |
@@ -117,7 +117,7 @@ Every module in Node 26's `require('module').builtinModules` (plus the `node:`-o
 | Global | Status | Notes |
 |---|---|---|
 | `global`, `globalThis`, `process`, `Buffer`, `console`, timers, `queueMicrotask`, `structuredClone` | ✅ | |
-| `fetch`, `Request`, `Response`, `Headers`, `FormData` | ✅ | `localhost` URLs go to in-container servers; other URLs go through fetch or the owc-proxy. |
+| `fetch`, `Request`, `Response`, `Headers`, `FormData` | ✅ | `localhost` URLs go to in-container servers; other URLs go through fetch or the owc-proxy. A proxied `Response` reports the upstream `url` and `redirected`, not the proxy URL. |
 | `WebSocket`, `EventSource` | 🌐 | The browser's own implementations. |
 | `URL`, `URLSearchParams`, `TextEncoder`/`TextDecoder`, `AbortController`, `EventTarget`, `Event`, `MessageChannel`, `BroadcastChannel`, `Blob`, `File`, `crypto`, `CompressionStream`, Web Streams | 🌐 | |
 | `URLPattern` | 🌐 | Available when the browser provides it. |
@@ -156,5 +156,5 @@ against Node 26's native implementation.
 | `--experimental-strip-types`, `--no-experimental-strip-types`, `--experimental-transform-types` | ✅ (see TypeScript) |
 | `--localstorage-file` | ✅ |
 | `--no-warnings`, `--title` | ✅ |
-| `--test` | 🟡 Runs `node:test` files. |
+| `--test` | 🟡 Runs the given test files or globs, or by default the files matching Node's patterns (`**/*.test.js`, `**/test/**/*.js`, …, TypeScript included), with one spec report. All files run in one process, as with `--test-isolation=none`, not one subprocess each. `--test-reporter` and the other `--test-*` options are ignored. |
 | `-C`/`--conditions`, `--watch`, `--inspect*`, `--permission`, `--run`, `--experimental-loader` | ❌ (accepted or ignored, no effect) |

@@ -150,6 +150,37 @@ export const templates = {
     test: { port: 4200, expect: 'Congratulations! Your app is running.' },
   },
 
+  // ------------------------------------------------------------------ graphics & P2P (Vite)
+  threejs: {
+    label: 'Three.js',
+    group: 'Graphics & P2P',
+    // changes: the counter starter replaced with a lit, rotating Three.js mesh and OrbitControls
+    source: 'npm create vite@latest -- --template vanilla + three',
+    open: 'src/main.js',
+    command: 'npm install && npm run dev',
+    test: { port: 5173, expect: 'Hello, Three.js' },
+  },
+  animejs: {
+    label: 'anime.js',
+    group: 'Graphics & P2P',
+    // changes: the counter starter replaced with a staggered grid animation (anime.js 5 API)
+    source: 'npm create vite@latest -- --template vanilla + animejs',
+    open: 'src/main.js',
+    command: 'npm install && npm run dev',
+    test: { port: 5173, expect: 'Hello, anime.js' },
+  },
+  webtorrent: {
+    label: 'WebTorrent',
+    group: 'Graphics & P2P',
+    // changes: the counter starter replaced with a seed/download UI. WebTorrent runs in the
+    // preview page (WebRTC peers, wss:// trackers), not in Node, since the container has no UDP or
+    // raw TCP; it imports the package's prebuilt browser bundle so Vite needs no Node polyfills
+    source: 'npm create vite@latest -- --template vanilla + webtorrent',
+    open: 'src/main.js',
+    command: 'npm install && npm run dev',
+    test: { port: 5173, expect: 'WebTorrent in the browser' },
+  },
+
   // ------------------------------------------------------------------ docs & tooling
   storybook: {
     label: 'Storybook (React)',
@@ -227,12 +258,92 @@ export const templates = {
     command: 'npm install && npm start',
     test: { port: 3000, expect: 'Hello from Koa' },
   },
+  strapi: {
+    label: 'Strapi',
+    group: 'Backend & APIs',
+    // changes: SQLite through Node's built-in node:sqlite instead of better-sqlite3, a native addon
+    // (config/database.js points Knex's better-sqlite3 client at database/node-sqlite.js; the
+    // postgres/mysql settings are gone); the admin panel is bundled with webpack (`--bundler
+    // webpack`), because Vite's React plugin needs @swc/core, which has no WebAssembly build;
+    // src/admin/webpack.config.js reads the admin router's base from the page URL, because the
+    // preview is served under a path prefix; no @strapi/plugin-cloud (Strapi Cloud deploys) and no
+    // telemetry project id in package.json
+    source: 'npx create-strapi@latest --js --use-npm --skip-db --no-example --no-git-init --no-install',
+    open: 'src/index.js',
+    command: 'npm install && npm run develop',
+    test: { port: 1337, expect: 'Welcome to Strapi!' },
+  },
   socketio: {
     label: 'Socket.IO chat',
     group: 'Backend & APIs',
     open: 'index.js',
     command: 'npm install && npm start',
     test: { port: 3000, expect: 'connected as' },
+  },
+
+  // ------------------------------------------------------------------ AI
+  // Hand-written node:http chat servers that stream the reply to the page. They use Claude when
+  // ANTHROPIC_API_KEY is set and otherwise fall back to the framework's own mock model, so they
+  // run offline (and in CI) without a key.
+  'ai-sdk': {
+    label: 'Vercel AI SDK',
+    group: 'AI',
+    source: 'ai + @ai-sdk/anthropic (ai-sdk.dev/docs), mock model from ai/test',
+    open: 'index.js',
+    command: 'npm install && npm run dev',
+    test: { port: 3000, expect: 'MockLanguageModelV4' },
+  },
+  langchain: {
+    label: 'LangChain',
+    group: 'AI',
+    source: 'langchain + @langchain/anthropic (docs.langchain.com), FakeListChatModel from @langchain/core',
+    open: 'index.js',
+    command: 'npm install && npm run dev',
+    test: { port: 3000, expect: 'FakeListChatModel' },
+  },
+
+  // ------------------------------------------------------------------ databases
+  // All three run on node:sqlite (SQLite compiled to WebAssembly). Native drivers such as
+  // better-sqlite3 can't load in the container. Each keeps its database file in the project
+  // folder, so it shows up in the file tree.
+  prisma: {
+    label: 'Prisma (node:sqlite)',
+    group: 'Databases',
+    source: 'npx prisma init --datasource-provider sqlite, then a small node:http todo API',
+    // Changes: the Rust-free `prisma-client` generator with the `prisma-adapter-sqlite` driver
+    // adapter (node:sqlite) instead of the documented @prisma/adapter-better-sqlite3. `prisma
+    // generate` runs on WebAssembly (it prints a harmless "failed to detect libssl" warning),
+    // but `prisma migrate` / `db push` need the native schema engine, so the migration in
+    // prisma/migrations was made with `prisma migrate dev` outside the container, and
+    // src/migrate.ts applies it with node:sqlite at startup (recorded in `_prisma_migrations`,
+    // like `prisma migrate deploy`). The server runs with Node's built-in type stripping.
+    open: 'src/server.ts',
+    command: 'npm install && npm run dev',
+    test: { port: 3000, expect: 'Try Prisma in the browser' },
+  },
+  typeorm: {
+    label: 'TypeORM (node:sqlite)',
+    group: 'Databases',
+    source: 'npx typeorm init --database better-sqlite3 --module esm, then a small node:http todo API',
+    // Changes: TypeORM's better-sqlite3 driver gets `driver:` src/node-sqlite-driver.ts, a small
+    // better-sqlite3-compatible wrapper around node:sqlite (better-sqlite3 is only an optional
+    // peer, so npm doesn't install it). tsx replaces `node --loader ts-node/esm` (loader hooks
+    // aren't supported). tsx/esbuild runs the legacy decorators but doesn't emit
+    // `design:type` metadata, so the entity spells out its column types.
+    open: 'src/entities/Todo.ts',
+    command: 'npm install && npm run dev',
+    test: { port: 3000, expect: 'Try TypeORM in the browser' },
+  },
+  mongoose: {
+    label: 'Mongoose (node:sqlite)',
+    group: 'Databases',
+    source: 'hand-written: Mongoose + node:http todo API, with the demo-only mongo-lite server',
+    // There is no mongod in the browser: index.js starts mongo-lite/server.js, a ~300-line
+    // MongoDB wire-protocol server (OP_MSG + the OP_QUERY handshake, basic CRUD commands) that
+    // stores documents as Extended JSON in node:sqlite, on an in-container TCP port. Demo only.
+    open: 'index.js',
+    command: 'npm install && npm start',
+    test: { port: 3000, expect: 'Try Mongoose in the browser' },
   },
 
   // ------------------------------------------------------------------ Node.js

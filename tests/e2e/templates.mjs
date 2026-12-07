@@ -60,7 +60,9 @@ export const templateTests = Object.entries(templates)
               };
               const poll = () => {
                 const body = f.contentDocument?.body ? text(f.contentDocument.body) : '';
-                if (body.includes(expect) || Date.now() - t0 > 15000) resolve(body);
+                // generous: dev servers such as Next.js compile the page on the first request, which is slow
+                // on a busy CI runner (a passing test resolves as soon as the text appears)
+                if (body.includes(expect) || Date.now() - t0 > 60000) resolve(body);
                 else setTimeout(poll, 500);
               };
               poll();

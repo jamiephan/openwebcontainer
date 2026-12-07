@@ -7,13 +7,19 @@
   </head>
   <body>
     <h1>Vite dev server + HMR</h1>
-    <p>Run Vite, then edit a file from the page with <code>wc.fs.writeFile</code>: the preview updates without reloading. See <code>main.js</code>.</p>
-    <div class="row">
-      <button id="edit" disabled>Change the CSS</button>
-      <button id="edit-js" disabled>Change the message (JS)</button>
-    </div>
-    <iframe id="preview" title="preview"></iframe>
-    <pre id="log"></pre>
+    <p>Run Vite, then edit a file from the page with <code>wc.fs.writeFile</code>: the preview updates without reloading.</p>
+    <main class="ex">
+      <section class="ex-demo">
+        <div class="row">
+          <button id="edit" disabled>Change the CSS</button>
+          <button id="edit-js" disabled>Change the message (JS)</button>
+        </div>
+        <iframe id="preview" title="preview"></iframe>
+        <pre id="log"></pre>
+      </section>
+      <aside id="code" aria-label="Source code"></aside>
+    </main>
+    <script type="module" src="../code-view.js"></script>
     <script type="module" src="main.js"></script>
   </body>
 </html>

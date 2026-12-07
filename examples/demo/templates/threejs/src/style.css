@@ -1,0 +1,35 @@
+:root {
+  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+  color: #f3f4f6;
+  background: #0f1117;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+}
+
+canvas {
+  display: block;
+}
+
+#overlay {
+  position: fixed;
+  top: 24px;
+  left: 24px;
+  pointer-events: none;
+}
+
+#overlay h1 {
+  margin: 0 0 8px;
+  font-size: 32px;
+}
+
+#overlay p {
+  margin: 0;
+  color: #9ca3af;
+}
+
+code {
+  font-family: ui-monospace, Consolas, monospace;
+}
