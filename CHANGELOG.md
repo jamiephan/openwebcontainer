@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/jamiephan/openwebcontainer/compare/v0.3.0...v0.4.0) (2026-12-07)
+
+
+### Features
+
+* **demo:** 8 new templates, streamlined editor and mobile layout, simpler CI with PR previews ([#20](https://github.com/jamiephan/openwebcontainer/issues/20)) ([74d0124](https://github.com/jamiephan/openwebcontainer/commit/74d01244b7c94a5570f6fd14d75779e041f3a853))
+
 ## [0.3.0](https://github.com/jamiephan/openwebcontainer/compare/v0.2.0...v0.3.0) (2026-12-06)
 
 

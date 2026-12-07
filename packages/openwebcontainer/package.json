@@ -1,6 +1,6 @@
 {
   "name": "openwebcontainer",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Open-source in-browser Node.js runtime (WebContainer-compatible API), Rust + WebAssembly",
   "keywords": [
     "webcontainer",
