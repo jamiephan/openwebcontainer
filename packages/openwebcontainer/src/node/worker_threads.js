@@ -1,4 +1,4 @@
-// node:worker_threads — each Worker is a Web Worker started by the host page (not nested inside the
+// node:worker_threads — each Worker is a Web Worker started by the kernel worker (not nested inside the
 // process' worker, so it can boot even while its parent is blocked in Atomics.wait) running the
 // same runtime as processes. Threads share their process' kernel state (pid, fds, cwd) through
 // syscall channels of their own. Messages travel over a native MessageChannel, so structured

@@ -352,15 +352,15 @@ export const tests = [
         p.output.pipeTo(new WritableStream({ write: (d) => (out += d) }));
         const w = p.input.getWriter();
         const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-        const others = () => window.wc.stats().processes.map((x) => x.argv.join(' ')).filter((a) => a.includes('reraise') || a === 'cat');
+        const others = async () => (await window.wc.stats()).processes.map((x) => x.argv.join(' ')).filter((a) => a.includes('reraise') || a === 'cat');
         const results = [];
         for (const cmd of ['sh -c "node reraise.js"', 'node reraise.js | cat']) {
           await w.write(cmd + '\r');
           for (let i = 0; i < 50 && !out.endsWith('running\r\n'); i++) await wait(100);
-          const before = others();
+          const before = await others();
           await w.write('\x03');
           await wait(800);
-          results.push({ cmd, before, after: others() });
+          results.push({ cmd, before, after: await others() });
           out = '';
         }
         p.kill();
@@ -370,6 +370,38 @@ export const tests = [
         assert.ok(before.length >= 1, `${cmd}: nothing started`);
         assert.deepEqual(after, [], `${cmd}: still running after ^C`);
       }
+    },
+  },
+  {
+    // The kernel runs in its own worker: CPU-heavy kernel work (here a native gzip over 24 MiB of
+    // random bytes) must not stall the page's event loop.
+    name: 'kernel work does not block the page',
+    timeout: 60000,
+    async fn(page) {
+      const r = await page.evaluate(async () => {
+        const wc = window.wc;
+        const big = new Uint8Array(24 << 20);
+        for (let i = 0; i < big.length; i += 65536) crypto.getRandomValues(big.subarray(i, i + 65536));
+        await wc.fs.writeFile('big.bin', big);
+        let last = performance.now();
+        let maxGap = 0;
+        const tick = setInterval(() => {
+          const now = performance.now();
+          maxGap = Math.max(maxGap, now - last);
+          last = now;
+        }, 5);
+        const t0 = performance.now();
+        const res = await window.run('gzip', ['-k', 'big.bin']);
+        const took = performance.now() - t0;
+        clearInterval(tick);
+        const gz = await wc.fs.stat('big.bin.gz');
+        await wc.fs.rm('big.bin');
+        await wc.fs.rm('big.bin.gz');
+        return { ...res, took, maxGap, gzSize: gz.size };
+      });
+      assert.equal(r.code, 0, r.out);
+      assert.ok(r.gzSize > 20 << 20, `unexpected gzip output size ${r.gzSize}`);
+      assert.ok(r.maxGap < Math.max(150, r.took / 4), `page stalled for ${Math.round(r.maxGap)} ms while the kernel worked for ${Math.round(r.took)} ms`);
     },
   },
   {

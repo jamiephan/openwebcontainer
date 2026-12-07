@@ -87,7 +87,7 @@ jobs:
             echo "### Build output"
             echo '| File | Size |'
             echo '|---|---|'
-            for f in dist/web/openwebcontainer.js dist/web/owc-runtime.js dist/web/owc-sw.js dist/web/owc_wasm_bg.wasm; do
+            for f in dist/web/openwebcontainer.js dist/web/owc-kernel.js dist/web/owc-runtime.js dist/web/owc-sw.js dist/web/owc_wasm_bg.wasm; do
               echo "| \`$(basename "$f")\` | $(du -h "$f" | cut -f1) |"
             done
           } >> "$GITHUB_STEP_SUMMARY"

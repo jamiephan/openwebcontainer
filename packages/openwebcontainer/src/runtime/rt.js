@@ -83,7 +83,7 @@ export function sysRaw(op, args, bin) {
 }
 
 /**
- * Synchronous call served by the host page instead of the kernel (work that is asynchronous
+ * Synchronous call served by the JS host in the kernel worker instead of the kernel (work that is asynchronous
  * there, e.g. TypeScript stripping with amaro). Same frame format and errors as sysRaw.
  */
 export function hostSysRaw(op, args, bin) {

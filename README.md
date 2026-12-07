@@ -29,7 +29,8 @@ The package is an ES module with TypeScript types. Its `dist/` folder contains:
 
 | File | Role |
 |---|---|
-| `openwebcontainer.js` | The API you import (`WebContainer`) and the main-thread host. |
+| `openwebcontainer.js` | The API you import (`WebContainer`). |
+| `owc-kernel.js` | Dedicated worker that runs the kernel, so heavy kernel work never blocks the page. |
 | `owc-sw.js` | Service Worker: serves ES modules to processes and proxies preview requests. |
 | `owc-runtime.js` | Module worker that every Node process and thread runs in. |
 | `owc_wasm_bg.wasm` | The Rust kernel (VFS, processes, shell, npm, network). |
@@ -120,28 +121,29 @@ waits for the new worker to take control of the page.
 
 ### 3. Static assets
 
-`boot()` resolves `owc-sw.js`, `owc-runtime.js`, `owc_wasm_bg.wasm` and `owc-sqlite3.wasm`
+`boot()` resolves `owc-sw.js`, `owc-kernel.js`, `owc-runtime.js`, `owc_wasm_bg.wasm` and `owc-sqlite3.wasm`
 relative to the URL of `openwebcontainer.js` (`import.meta.url`). If you serve
 `node_modules/openwebcontainer/dist/` as-is and import `openwebcontainer.js` from there, no
 options are needed.
 
 When a bundler (Vite, webpack, …) re-bundles `openwebcontainer.js`, `import.meta.url` no
-longer points at `dist/`. Copy the four assets to a static folder and pass their URLs:
+longer points at `dist/`. Copy the five assets to a static folder and pass their URLs:
 
 ```bash
-cp node_modules/openwebcontainer/dist/{owc-sw.js,owc-runtime.js,owc_wasm_bg.wasm,owc-sqlite3.wasm} public/
+cp node_modules/openwebcontainer/dist/{owc-sw.js,owc-kernel.js,owc-runtime.js,owc_wasm_bg.wasm,owc-sqlite3.wasm} public/
 ```
 
 ```js
 const wc = await WebContainer.boot({
   serviceWorkerUrl: '/owc-sw.js',
+  kernelUrl: '/owc-kernel.js',
   runtimeUrl: '/owc-runtime.js',
   wasmUrl: '/owc_wasm_bg.wasm',
   sqliteWasmUrl: '/owc-sqlite3.wasm',
 });
 ```
 
-`owc-sw.js` and `owc-runtime.js` must be same-origin, because browsers do not allow Service
+`owc-sw.js`, `owc-kernel.js` and `owc-runtime.js` must be same-origin, because browsers do not allow Service
 Workers or module workers from another origin. Serve `owc-sw.js` with `Cache-Control: no-cache`
 so that updates reach users.
 
@@ -178,6 +180,7 @@ Only one instance can exist per page. A second `boot()` throws until `teardown()
 | `env` | — | Extra environment variables for every process. |
 | `serviceWorkerUrl` | `./owc-sw.js` | URL of the Service Worker, resolved relative to `openwebcontainer.js`. |
 | `serviceWorkerScope` | `'/'` | Scope the Service Worker is registered with. |
+| `kernelUrl` | `./owc-kernel.js` | URL of the kernel worker. |
 | `runtimeUrl` | `./owc-runtime.js` | URL of the process worker runtime. |
 | `wasmUrl` | `./owc_wasm_bg.wasm` | URL of the kernel. |
 | `sqliteWasmUrl` | `./owc-sqlite3.wasm` | URL of the SQLite build, fetched the first time `node:sqlite` opens a database. |
@@ -260,7 +263,7 @@ For an interactive terminal with xterm.js, see [`examples/terminal`](examples/te
 | `wc.path` | Default `PATH`. |
 | `wc.setPreviewScript(src, { type?, defer?, async? })` | Injects a `<script>` into every HTML document served to previews. |
 | `wc.previewUrl(port)` *OWC* | Preview URL for a port, whether or not anything is listening on it. |
-| `wc.stats()` *OWC* | Debug info: VFS bytes/inodes, the process list and the proxy URL. |
+| `wc.stats()` *OWC* | Resolves with debug info: VFS bytes/inodes, the process list and the proxy URL. |
 | `wc.teardown()` | Stops every process and frees the kernel. You can call `boot()` again afterwards. |
 
 ### Previews

@@ -29,7 +29,7 @@ const h = {
     return { out: () => page.evaluate((id) => window['out_' + id], id), exit: () => page.evaluate((id) => window['exit_' + id], id), kill: () => page.evaluate((id) => window['proc_' + id]?.kill(), id) };
   },
   mount: (tree, mp) => page.evaluate(([t, m]) => window.wc.mount(t, m ? { mountPoint: m } : undefined), [tree, mp]),
-  ps: () => page.evaluate(() => window.wc.stats().processes),
+  ps: () => page.evaluate(() => window.wc.stats().then((s) => s.processes)),
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
 };
 try {

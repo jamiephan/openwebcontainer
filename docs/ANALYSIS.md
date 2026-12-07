@@ -178,8 +178,8 @@ WebAssembly builds where they exist (e.g. `esbuild` → `esbuild-wasm`, `rollup`
 
 | WebContainer mechanism | OpenWebContainer implementation |
 |---|---|
-| Kernel in WASM | `crates/owc-core` (Rust) compiled to WASM via `crates/owc-wasm`; runs on the host page's main thread |
-| Comlink RPC to a hidden iframe | Direct calls into the WASM kernel (`packages/openwebcontainer/src/index.js`); same public API shape |
+| Kernel in WASM | `crates/owc-core` (Rust) compiled to WASM via `crates/owc-wasm`; runs in a dedicated worker (`src/kernel-worker.js`) |
+| Comlink RPC to a hidden iframe | `postMessage` RPC from the API (`packages/openwebcontainer/src/index.js`) to the kernel worker; same public API shape |
 | SAB/Atomics syscalls | `src/runtime/rt.js` (worker) ⇄ `OwcKernel.syscall()`; 4 MiB shared buffer with chunked large responses |
 | Processes = workers | `Kernel::spawn` → `Host::spawn_worker` (module workers running `owc-runtime.js`) or native Rust processes |
 | jsh | `crates/owc-core/src/shell` — POSIX-ish parser/executor, line editor, completion, history |
