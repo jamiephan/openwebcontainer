@@ -117,10 +117,10 @@ Object.assign(process, {
     v8: '14.6.202.34-node.58',
     zlib: '1.3.2.1-motley-9f9f52c',
     zstd: '1.5.7',
-    owc: '0.3.0', // x-release-please-version
+    owc: '0.4.0', // x-release-please-version
     // Feature-detection key used by packages (e.g. Next.js SWC) to choose their WebAssembly
     // builds over native binaries in in-browser Node runtimes.
-    webcontainer: '0.3.0', // x-release-please-version
+    webcontainer: '0.4.0', // x-release-please-version
   },
   arch: 'x64',
   platform: 'linux',
