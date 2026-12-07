@@ -373,6 +373,49 @@ export const tests = [
     },
   },
   {
+    // Every tab boots its own container behind the one Service Worker, which routes by container id.
+    // When the browser stops an idle Service Worker it forgets which tab owns which container and
+    // must find it again quickly, even though the other tabs never answer for it.
+    name: 'two tabs run separate containers (same port), also after a Service Worker restart',
+    timeout: 60000,
+    async fn(page) {
+      const ctx = page.context();
+      const tab2 = await ctx.newPage();
+      try {
+        await tab2.goto(page.url());
+        await tab2.waitForFunction(() => window.harnessReady);
+        await tab2.evaluate(async () => {
+          window.wc = await window.WebContainer.boot();
+        });
+        const serve = (p, name) =>
+          p.evaluate(async (name) => {
+            await window.wc.mount({ 'tabsrv.js': { file: { contents: `require('http').createServer((q, r) => r.end('hello from ${name}')).listen(3123)` } } });
+            const ready = new Promise((r) => {
+              const off = window.wc.on('server-ready', (port, url) => port === 3123 && (off(), r(url)));
+            });
+            window.tabServer = await window.wc.spawn('node', ['tabsrv.js']);
+            return ready;
+          }, name);
+        const [u1, u2] = await Promise.all([serve(page, 'tab 1'), serve(tab2, 'tab 2')]);
+        assert.notEqual(u1, u2);
+        const get = (p, u) => p.evaluate((u) => fetch(u).then((r) => r.text()), u);
+        assert.equal(await get(page, u1), 'hello from tab 1');
+        assert.equal(await get(tab2, u2), 'hello from tab 2');
+        const cdp = await ctx.newCDPSession(page);
+        await cdp.send('ServiceWorker.enable');
+        await cdp.send('ServiceWorker.stopAllWorkers');
+        for (const [p, u, name] of [[page, u1, 'tab 1'], [tab2, u2, 'tab 2']]) {
+          const t0 = Date.now();
+          assert.equal(await get(p, u), `hello from ${name}`);
+          assert.ok(Date.now() - t0 < 1000, `${name}: host lookup after the Service Worker restart took ${Date.now() - t0} ms`);
+        }
+        await page.evaluate(() => window.tabServer.kill());
+      } finally {
+        await tab2.close();
+      }
+    },
+  },
+  {
     // The kernel runs in its own worker: CPU-heavy kernel work (here a native gzip over 24 MiB of
     // random bytes) must not stall the page's event loop.
     name: 'kernel work does not block the page',
