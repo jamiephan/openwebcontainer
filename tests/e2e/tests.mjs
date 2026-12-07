@@ -52,22 +52,24 @@ export const tests = [
   {
     name: 'fs API: mount, readFile, readdir, writeFile, rm, export',
     async fn(page) {
-      await mount(page, { 'a.txt': file('hello'), dir: { directory: { 'b.json': file('{"x":1}') } }, bin: { file: { contents: [0, 1, 2, 255] } } });
+      // in its own folder: export() of the whole workdir would also copy what other tests on this
+      // worker installed there, and can run out of WebAssembly memory
+      await mount(page, { 'a.txt': file('hello'), dir: { directory: { 'b.json': file('{"x":1}') } }, bin: { file: { contents: [0, 1, 2, 255] } } }, 'fsapi');
       const r = await page.evaluate(async () => {
         const fs = window.wc.fs;
-        const a = await fs.readFile('a.txt', 'utf-8');
-        const list = await fs.readdir('.', { withFileTypes: true });
-        await fs.writeFile('dir/c.txt', 'new');
-        const c = await fs.readFile('/home/project/dir/c.txt', 'utf-8');
-        await fs.rm('dir', { recursive: true });
+        const a = await fs.readFile('fsapi/a.txt', 'utf-8');
+        const list = await fs.readdir('fsapi', { withFileTypes: true });
+        await fs.writeFile('fsapi/dir/c.txt', 'new');
+        const c = await fs.readFile('/home/project/fsapi/dir/c.txt', 'utf-8');
+        await fs.rm('fsapi/dir', { recursive: true });
         let gone = false;
         try {
-          await fs.readFile('dir/c.txt');
+          await fs.readFile('fsapi/dir/c.txt');
         } catch (e) {
           gone = e.code === 'ENOENT';
         }
-        const bin = await fs.readFile('bin');
-        const tree = await window.wc.export('.', { format: 'json' });
+        const bin = await fs.readFile('fsapi/bin');
+        const tree = await window.wc.export('fsapi', { format: 'json' });
         return { a, list: list.map((d) => [d.name, d.isDirectory()]), c, gone, bin: [...bin], treeKeys: Object.keys(tree).sort(), binIsBytes: tree.bin.file.contents instanceof Uint8Array };
       });
       assert.equal(r.a, 'hello');
