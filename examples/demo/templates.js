@@ -287,6 +287,50 @@ export const templates = {
     test: { port: 3000, expect: 'FakeListChatModel' },
   },
 
+  // ------------------------------------------------------------------ databases
+  // All three run on node:sqlite (SQLite compiled to WebAssembly). Native drivers such as
+  // better-sqlite3 can't load in the container. Each keeps its database file in the project
+  // folder, so it shows up in the file tree.
+  prisma: {
+    label: 'Prisma (node:sqlite)',
+    group: 'Databases',
+    source: 'npx prisma init --datasource-provider sqlite, then a small node:http todo API',
+    // Changes: the Rust-free `prisma-client` generator with the `prisma-adapter-sqlite` driver
+    // adapter (node:sqlite) instead of the documented @prisma/adapter-better-sqlite3. `prisma
+    // generate` runs on WebAssembly (it prints a harmless "failed to detect libssl" warning),
+    // but `prisma migrate` / `db push` need the native schema engine, so the migration in
+    // prisma/migrations was made with `prisma migrate dev` outside the container, and
+    // src/migrate.ts applies it with node:sqlite at startup (recorded in `_prisma_migrations`,
+    // like `prisma migrate deploy`). The server runs with Node's built-in type stripping.
+    open: 'src/server.ts',
+    command: 'npm install && npm run dev',
+    test: { port: 3000, expect: 'Try Prisma in the browser' },
+  },
+  typeorm: {
+    label: 'TypeORM (node:sqlite)',
+    group: 'Databases',
+    source: 'npx typeorm init --database better-sqlite3 --module esm, then a small node:http todo API',
+    // Changes: TypeORM's better-sqlite3 driver gets `driver:` src/node-sqlite-driver.ts, a small
+    // better-sqlite3-compatible wrapper around node:sqlite (better-sqlite3 is only an optional
+    // peer, so npm doesn't install it). tsx replaces `node --loader ts-node/esm` (loader hooks
+    // aren't supported). tsx/esbuild runs the legacy decorators but doesn't emit
+    // `design:type` metadata, so the entity spells out its column types.
+    open: 'src/entities/Todo.ts',
+    command: 'npm install && npm run dev',
+    test: { port: 3000, expect: 'Try TypeORM in the browser' },
+  },
+  mongoose: {
+    label: 'Mongoose (node:sqlite)',
+    group: 'Databases',
+    source: 'hand-written: Mongoose + node:http todo API, with the demo-only mongo-lite server',
+    // There is no mongod in the browser: index.js starts mongo-lite/server.js, a ~300-line
+    // MongoDB wire-protocol server (OP_MSG + the OP_QUERY handshake, basic CRUD commands) that
+    // stores documents as Extended JSON in node:sqlite, on an in-container TCP port. Demo only.
+    open: 'index.js',
+    command: 'npm install && npm start',
+    test: { port: 3000, expect: 'Try Mongoose in the browser' },
+  },
+
   // ------------------------------------------------------------------ Node.js
   typescript: {
     label: 'TypeScript (tsx)',
