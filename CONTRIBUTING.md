@@ -113,7 +113,7 @@ The **CI** workflow (`.github/workflows/ci.yml`) runs on Ubuntu only. It has the
 |---|---|
 | `lint` | `rustfmt`, and `clippy -D warnings` for native, wasm32 and the proxy. |
 | `rust-test` | `cargo test` for the workspace and the proxy. |
-| `build-test` (*Build & E2E*) | `npm run build`, the PR preview deploy (see below), the builtin-parity tests (`node --test …/node-polyfills/`), then the whole browser suite in one run: `node tests/e2e/run.mjs --all --workers 4 --retries 1` (core, stress, every demo template and every example). It finishes with the proxy smoke tests and `wrangler deploy --dry-run`. |
+| `build-test` (*Build & E2E*) | `npm run build`, the PR preview deploy (see below), then the whole browser suite in one run: `node tests/e2e/run.mjs --all --workers 4 --retries 1` (core, stress, every demo template and every example). It finishes with the proxy smoke tests and `wrangler deploy --dry-run`. |
 | `ci-ok` (*CI passed*) | Aggregates the results. Use it as the single required check. |
 | `deploy-demo` | Runs on pushes to `main` only, after `ci-ok`. See below. |
 

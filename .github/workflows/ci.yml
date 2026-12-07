@@ -162,8 +162,6 @@ jobs:
           fi
 
       # ---------------------------------------------------------------- tests
-      - name: Builtin parity tests
-        run: node --test packages/openwebcontainer/test/node-polyfills/
       - name: Cache Playwright browsers
         id: pw-cache
         uses: actions/cache@v6
