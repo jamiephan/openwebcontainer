@@ -161,6 +161,32 @@ export const templates = {
     command: 'npm install && npm run storybook',
     test: { port: 6006, expect: 'Configure your project' },
   },
+  vitepress: {
+    label: 'VitePress',
+    group: 'Docs & tooling',
+    source: 'npx vitepress init (default theme, TypeScript)',
+    open: 'index.md',
+    command: 'npm install && npm run docs:dev',
+    test: { port: 5173, expect: 'My great project tagline' },
+  },
+  starlight: {
+    label: 'Starlight (Astro docs)',
+    group: 'Docs & tooling',
+    source: 'npm create astro@latest -- --template starlight',
+    open: 'src/content/docs/index.mdx',
+    command: 'npm install && npm run dev',
+    test: { port: 4321, expect: 'Welcome to Starlight' },
+  },
+  vitest: {
+    label: 'Vitest',
+    group: 'Docs & tooling',
+    // the test runner in watch mode in the terminal: edit a test or src/counter.js and it reruns.
+    // Not the browser UI (`vitest --ui`): it only opens with a per-run token in the URL
+    source: 'npm create vite@latest -- --template vanilla, then vitest + happy-dom (vitest.dev/guide)',
+    open: 'src/counter.test.js',
+    command: 'npm install && npm test',
+    server: false,
+  },
 
   // ------------------------------------------------------------------ backend
   express: {

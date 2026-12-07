@@ -1,0 +1,38 @@
+v8 {
+  big: 123456789012345678901234567890n,
+  buf: <Buffer 68 69>,
+  bytes: Uint8Array(3) [ 1, 2, 255 ],
+  cyclic: <ref *1> { name: 'cyclic', self: [Circular *1] },
+  date: 1970-01-01T00:00:00.000Z,
+  err: 'RangeError: bad range',
+  floats: Float64Array(2) [ 0.5, -2 ],
+  map: Map(2) { 'k' => { v: 1 }, 2 => 'two' },
+  nums: [ NaN, -0, Infinity, 1.5 ],
+  re: /a+b/gi,
+  set: Set(2) { 'x', 1 },
+  sparse: [ 1, <1 empty item>, 3 ],
+  twice: [ { s: 1 }, { s: 1 } ],
+  undef: undefined
+}
+v8 types Buffer Uint8Array Float64Array true
+v8 refs true true false
+v8 function -> Error
+ipc {
+  big: 123456789012345678901234567890n,
+  buf: <Buffer 68 69>,
+  bytes: Uint8Array(3) [ 1, 2, 255 ],
+  cyclic: <ref *1> { name: 'cyclic', self: [Circular *1] },
+  date: 1970-01-01T00:00:00.000Z,
+  err: 'RangeError: bad range',
+  floats: Float64Array(2) [ 0.5, -2 ],
+  map: Map(2) { 'k' => { v: 1 }, 2 => 'two' },
+  nums: [ NaN, -0, Infinity, 1.5 ],
+  re: /a+b/gi,
+  set: Set(2) { 'x', 1 },
+  sparse: [ 1, <1 empty item>, 3 ],
+  twice: [ { s: 1 }, { s: 1 } ],
+  undef: undefined
+}
+ipc types Buffer Uint8Array Float64Array true
+ipc refs true true false
+child saw { gotDate: 1000, gotSet: [ 7 ] }

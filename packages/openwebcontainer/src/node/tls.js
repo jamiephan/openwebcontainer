@@ -1,10 +1,44 @@
 // node:tls — client TLS connections are terminated by the proxy relay (Cloudflare's
 // `connect()` with secureTransport), so the socket the program sees is already decrypted.
 import net from './net.js';
+import { Duplex } from './stream.js';
+
+/**
+ * Node's internal adapter that lets a TLSSocket run over any duplex stream instead of a real
+ * socket. Some libraries take its class from `new TLSSocket(stream)._handle._parentWrap` (got's
+ * http2-wrapper, loaded by Docusaurus); here it simply relays bytes to and from the stream.
+ */
+class JSStreamSocket extends Duplex {
+  constructor(stream) {
+    super();
+    this.stream = stream;
+    stream.on('data', (chunk) => {
+      if (!this.push(chunk)) stream.pause?.();
+    });
+    stream.on('end', () => this.push(null));
+    stream.on('error', (err) => this.destroy(err));
+  }
+  _read() {
+    this.stream.resume?.();
+  }
+  _write(chunk, encoding, cb) {
+    this.stream.write(chunk, encoding, cb);
+  }
+  _final(cb) {
+    this.stream.end();
+    cb();
+  }
+  _destroy(err, cb) {
+    this.stream.destroy?.();
+    cb(err);
+  }
+}
 
 export class TLSSocket extends net.Socket {
   constructor(socket, opts = {}) {
     super(opts);
+    // Over a plain stream (not a socket) Node's handle is a JSStreamSocket wrapper.
+    if (socket && !(socket instanceof net.Socket) && typeof socket.on === 'function') this._handle = { _parentWrap: new JSStreamSocket(socket) };
     this.encrypted = true;
     this.authorized = true;
     this.authorizationError = null;

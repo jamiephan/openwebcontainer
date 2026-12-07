@@ -28,7 +28,7 @@ Every module in Node 26's `require('module').builtinModules` (plus the `node:`-o
 | `assert`, `assert/strict` | ✅ | Ported from Node, including `partialDeepStrictEqual` and the `Assert` class. `CallTracker` is gone, as in Node 26. |
 | `async_hooks` | 🟡 | `AsyncLocalStorage` is complete and follows the context across `await`, including `withScope()` and `name` from Node 26. `AsyncResource` works. `createHook()` returns a hook object but its callbacks are never called. |
 | `buffer` | ✅ | Includes `isUtf8`, `isAscii`, `isLatin1` (new in Node 23.7), `File`, `Blob`, `resolveObjectURL` (always `undefined`). `SlowBuffer` is gone, as in Node 25+. |
-| `child_process` | ✅ | `spawn`, `exec`, `execFile`, `fork` (with IPC), and the `*Sync` variants. Commands run in the kernel: other Node workers, the shell, npm, or coreutils. |
+| `child_process` | ✅ | `spawn`, `exec`, `execFile`, `fork` (with IPC, `json` or `advanced` serialization), and the `*Sync` variants. Commands run in the kernel: other Node workers, the shell, npm, or coreutils. |
 | `cluster` | 🧩 | Primary-only shape. `fork()` throws. |
 | `console` | ✅ | |
 | `constants` | ✅ | Matches Node 26.14.0 (adds `UV_FS_O_*` and `RSA_SSLV23_PADDING`). |
@@ -61,13 +61,13 @@ Every module in Node 26's `require('module').builtinModules` (plus the `node:`-o
 | `sys` | ✅ | Alias of `util`. |
 | `test` (`node:test`) | 🟡 | `test`/`describe`/`it`, hooks, `mock.fn`/`mock.method`, `skip`/`todo`/`only`, and Node 26's `expectFailure`/`getTestContext`. Output is spec-style. Missing: `snapshot`, `assert` registry, mock timers, `run()` reporters. `node:test/reporters` is not provided. |
 | `timers`, `timers/promises` | ✅ | `Timeout`/`Immediate` with `ref`/`unref`/`refresh`, and `scheduler.wait`/`yield`. `enroll`, `unenroll` and `active` are gone, as in Node 25. |
-| `tls` | 🟡 | Client TLS is terminated by the proxy relay, so the socket is already decrypted. Node 26 additions: `getCACertificates`/`setDefaultCACertificates` (the store is empty), `getCertificateCompressionAlgorithms`, `DEFAULT_CIPHERS`. No TLS server. |
+| `tls` | 🟡 | Client TLS is terminated by the proxy relay, so the socket is already decrypted. A `TLSSocket` over a plain stream exposes Node's internal `JSStreamSocket` wrapper (`_handle._parentWrap`). Node 26 additions: `getCACertificates`/`setDefaultCACertificates` (the store is empty), `getCertificateCompressionAlgorithms`, `DEFAULT_CIPHERS`. No TLS server. |
 | `trace_events` | 🧩 | |
 | `tty` | ✅ | Kernel TTYs: raw mode, size, and `SIGWINCH`. |
 | `url` | ✅ | Ported from Node (WHATWG + legacy). `URLPattern` comes from the engine (🌐). |
 | `util`, `util/types` | ✅ | `inspect` is ported from Node. Node 23–26 additions: `debounce`, `throttle` (ported from Node's source), `diff`, `isPartialDeepStrictEqual`, `markPromiseAsHandled`, `convertProcessSignalToExitCode`. `util.isBoolean()` & co., `util.log` and `util.getCallSite` are gone, as in Node 23+. `types.isProxy` is always `false`. |
-| `v8` | 🟡 | Heap statistics are approximated from `performance.memory`. Missing: serializer, profiling (`startCpuProfile`, `startHeapProfile`, …), coverage, `GCProfiler`. |
-| `vm` | 🟡 | `Script`, `runIn*Context`, `compileFunction`. A context is a `with` scope over the sandbox object, not a separate realm. Missing: `vm.Module` / `SourceTextModule`. |
+| `v8` | 🟡 | Heap statistics are approximated from `performance.memory`. `serialize`/`deserialize` round-trip structured clone values (Map, Set, BigInt, typed arrays, Buffer, Error, cycles, …) in their own byte format, not V8's. Missing: the `Serializer`/`Deserializer` classes, profiling (`startCpuProfile`, `startHeapProfile`, …), coverage, `GCProfiler`. |
+| `vm` | 🟡 | `Script`, `runIn*Context`, `compileFunction`, `createContext(vm.constants.DONT_CONTEXTIFY)`. A context is a `with` scope over the sandbox object (`this` is the context), not a separate realm. Missing: `vm.Module` / `SourceTextModule`. |
 | `wasi` | ✅ | WASI preview1 over the VFS. |
 | `worker_threads` | ✅ | Real threads, `SharedArrayBuffer`/`Atomics`, and transferable ports. Node 24–26 additions: `locks` (Web Locks, scoped to the process) and `threadName`. `receiveMessageOnPort` always returns `undefined`. |
 | `zlib` | 🟡 | Deflate, gzip, raw and brotli streams and sync APIs (Rust), plus `crc32` and Node 26's `crc32c`. Missing: zstd (`zstdCompress`, …) and Node 26's zip archive API (`ZipFile`, `createZipArchive`, …). |

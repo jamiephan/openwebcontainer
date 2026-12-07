@@ -3,6 +3,9 @@
 import * as npmBuffer from 'buffer/index.js';
 
 const B = npmBuffer.Buffer;
+// Only the npm package has this flag (it reads it once, at load); libraries use it to detect a
+// browser polyfill and refuse to run (@exodus/bytes, used by Histoire), so Node's Buffer lacks it.
+delete B.TYPED_ARRAY_SUPPORT;
 
 const b64ToUrl = (s) => s.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const urlToB64 = (s) => {

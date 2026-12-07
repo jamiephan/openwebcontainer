@@ -562,6 +562,30 @@ tests.push(...compatTests, {
 
 export const stressTests = [
   {
+    // Vitest's default pool forks workers with `serialization: 'advanced'` IPC (Maps, Sets,
+    // undefined, cycles in its task tree); with JSON IPC it collects no tests.
+    name: 'vitest run (forks pool, happy-dom)',
+    timeout: 180000,
+    async fn(page) {
+      await mount(page, {
+        vt: {
+          directory: {
+            'package.json': file(JSON.stringify({ name: 'vt', private: true, type: 'module', scripts: { test: 'vitest run' }, devDependencies: { vitest: '^5.1.2', 'happy-dom': '^21.0.4' } })),
+            'sum.js': file('export const sum = (a, b) => a + b;'),
+            'sum.test.js': file("import { expect, test } from 'vitest'; import { sum } from './sum.js'; test('adds', () => expect(sum(1, 2)).toBe(3)); test('maps survive IPC', () => expect(new Map([[1, 2]])).toEqual(new Map([[1, 2]])));"),
+            'dom.test.js': file("// @vitest-environment happy-dom\nimport { expect, test } from 'vitest'; test('dom', () => { document.body.innerHTML = '<b>hi</b>'; expect(document.querySelector('b').textContent).toBe('hi'); });"),
+          },
+        },
+      });
+      const r = await run(page, 'npm', ['install'], { cwd: 'vt' });
+      assert.equal(r.code, 0, r.out);
+      const t = await run(page, 'npm', ['test'], { cwd: 'vt', env: { NO_COLOR: '1' } });
+      assert.equal(t.code, 0, t.out);
+      assert.match(t.out, /Test Files\s+2 passed \(2\)/, t.out);
+      assert.match(t.out, /Tests\s+3 passed \(3\)/, t.out);
+    },
+  },
+  {
     name: 'ESM-only packages (chalk@5, nanoid@5) + import from CJS via dynamic import',
     timeout: 120000,
     async fn(page) {
