@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Prettier — OpenWebContainer</title>
+    <link rel="stylesheet" href="../style.css" />
+  </head>
+  <body>
+    <h1>Format code with Prettier</h1>
+    <p>Install an npm CLI and run it on text from the page through stdin and stdout. Paste some code, pick its language and format it.</p>
+    <main class="ex">
+      <section class="ex-demo">
+        <div class="row">
+          <select id="lang" aria-label="Language">
+            <option value="js">JavaScript</option>
+            <option value="ts">TypeScript</option>
+            <option value="css">CSS</option>
+            <option value="html">HTML</option>
+            <option value="md">Markdown</option>
+            <option value="json">JSON</option>
+          </select>
+          <button id="format" disabled>Format</button>
+        </div>
+        <textarea id="editor" rows="14" spellcheck="false">const greet=(name)=>{return "Hello, "+name+"!"}
+function   fib(n){if(n<2)return n;return fib(n-1)+fib(n-2)}
+const point = {x:1,y:2,   label:"origin"}
+console.log(greet("world"),[1,2,3].map(n=>fib(n*5)),point)</textarea>
+        <pre id="log"></pre>
+      </section>
+      <aside id="code" aria-label="Source code"></aside>
+    </main>
+    <script type="module" src="../code-view.js"></script>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>

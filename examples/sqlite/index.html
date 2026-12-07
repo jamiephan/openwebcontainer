@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>SQLite — OpenWebContainer</title>
+    <link rel="stylesheet" href="../style.css" />
+  </head>
+  <body>
+    <h1>SQLite</h1>
+    <p>Query a database with <code>node:sqlite</code>. The page pipes SQL into a Node script and renders the rows it returns. Ctrl+Enter runs the query.</p>
+    <main class="ex">
+      <section class="ex-demo">
+        <textarea id="sql" rows="4" spellcheck="false">SELECT category, count(*) AS items, round(avg(price), 2) AS avg_price
+FROM products GROUP BY category ORDER BY items DESC</textarea>
+        <div class="row">
+          <button id="run" disabled>Run</button>
+          <button data-sql="SELECT * FROM products ORDER BY price DESC">All products</button>
+          <button data-sql="UPDATE products SET stock = stock - 1 WHERE name = 'Keyboard'">Sell a keyboard</button>
+          <button data-sql="INSERT INTO products (name, category, price, stock) VALUES ('Webcam', 'hardware', 59, 8)">Add a product</button>
+        </div>
+        <table id="result"></table>
+        <pre id="log"></pre>
+      </section>
+      <aside id="code" aria-label="Source code"></aside>
+    </main>
+    <script type="module" src="../code-view.js"></script>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>

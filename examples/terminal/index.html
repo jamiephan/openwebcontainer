@@ -14,9 +14,15 @@
     <p>
       <a href="https://xtermjs.org">xterm.js</a> attached to the <code>jsh</code> shell through a pseudo terminal. Try
       <code>ls -la</code>, <code>node</code>, <code>npm init -y</code>, <code>sleep 10 &amp;</code> then <code>jobs</code>,
-      or Ctrl+C. Drag the bottom edge to resize. See <code>main.js</code>.
+      or Ctrl+C. Drag the bottom edge to resize.
     </p>
-    <div id="term"></div>
+    <main class="ex">
+      <section class="ex-demo">
+        <div id="term"></div>
+      </section>
+      <aside id="code" aria-label="Source code"></aside>
+    </main>
+    <script type="module" src="../code-view.js"></script>
     <script type="module" src="main.js"></script>
   </body>
 </html>

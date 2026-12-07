@@ -11,6 +11,30 @@ const examples = {
   filesystem: {},
   processes: {},
   'vite-hmr': { timeout: 300000 },
+  sqlite: {},
+  'code-runner': {},
+  typescript: { timeout: 180000 },
+  persistence: {
+    // reload: the project comes back from IndexedDB and the counter goes up
+    async after(page) {
+      const visits = Number(await page.textContent('#visits'));
+      await page.reload();
+      await page.waitForFunction(() => document.body.dataset.status, null, { timeout: 30000 });
+      assert.equal(Number(await page.textContent('#visits')), visits + 1);
+    },
+  },
+  'upload-download': {
+    // upload a file through the file picker; it shows up in the table
+    async after(page) {
+      await page.setInputFiles('#pick', { name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('# Notes\n\none\ntwo\n') });
+      await page.waitForFunction(() => [...document.querySelectorAll('#files tr')].some((tr) => tr.cells[0].textContent === 'notes.md' && tr.cells[2].textContent === '4 lines'), null, { timeout: 15000 });
+    },
+  },
+  prettier: { timeout: 180000 },
+  'esbuild-bundle': { timeout: 180000 },
+  'node-test': {},
+  websocket: { timeout: 180000 },
+  'worker-threads': { timeout: 120000 },
   terminal: {
     // type a command into the shell and wait for xterm to render its output
     async after(page) {

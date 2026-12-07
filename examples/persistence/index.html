@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Persistence — OpenWebContainer</title>
+    <link rel="stylesheet" href="../style.css" />
+  </head>
+  <body>
+    <h1>Persistence</h1>
+    <p>Save the project to IndexedDB with <code>export()</code> and restore it with <code>mount()</code> on the next visit. Reload the page: the visit counter, a file written by Node, keeps counting.</p>
+    <main class="ex">
+      <section class="ex-demo">
+        <div class="row">
+          <strong>Visits: <span id="visits">…</span></strong>
+          <button id="reload">Reload the page</button>
+          <button id="clear">Clear the saved project</button>
+        </div>
+        <pre id="log"></pre>
+      </section>
+      <aside id="code" aria-label="Source code"></aside>
+    </main>
+    <script type="module" src="../code-view.js"></script>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>
