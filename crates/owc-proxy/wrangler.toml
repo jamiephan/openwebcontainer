@@ -28,7 +28,7 @@ RELAY_ENABLED = "true"
 NPM_REGISTRY = "https://registry.npmjs.org"
 
 # Public demo, deployed from main by CI (`wrangler deploy --env demo`):
-#   https://openwebcontainer-demo.jamiephan.workers.dev
+#   https://owc-demo.jamiephan.net
 # Production (the top-level worker) is deployed from tagged releases.
 [env.demo]
 name = "openwebcontainer-demo"

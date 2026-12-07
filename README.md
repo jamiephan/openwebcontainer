@@ -11,7 +11,7 @@ OpenWebContainer runs Node.js programs, `npm install`, a shell and real dev serv
 browser tab. The kernel is written in Rust and compiled to WebAssembly, and the public API is
 compatible with the core of [`@webcontainer/api`](https://webcontainers.io).
 
-**Live demo:** <https://openwebcontainer-demo.jamiephan.workers.dev> (deployed from `main`)
+**Live demo:** <https://owc-demo.jamiephan.net> (deployed from `main`)
 
 - [Node.js compatibility matrix](docs/NODE_COMPAT.md): per-module status against Node 26.14.0
 - [Architecture](docs/ARCHITECTURE.md): kernel, syscalls, module loading, networking, npm

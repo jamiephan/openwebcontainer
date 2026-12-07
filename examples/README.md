@@ -12,7 +12,7 @@
 
 Each example is an `index.html` and a `main.js` that imports `openwebcontainer` the same way an
 app using the npm package does. They run on the live demo at
-<https://openwebcontainer-demo.jamiephan.workers.dev/examples/>. Locally, `npm run build` bundles
+<https://owc-demo.jamiephan.net/examples/>. Locally, `npm run build` bundles
 them into `dist/web/examples/<name>/` (the import points at the built `/openwebcontainer.js`),
 and `npm run dev` serves them at <http://127.0.0.1:8787/examples/>.
 

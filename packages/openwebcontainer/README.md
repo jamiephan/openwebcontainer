@@ -9,7 +9,7 @@ Run Node.js programs, `npm install`, a shell and real dev servers inside a brows
 kernel is written in Rust and compiled to WebAssembly, and the API is compatible with the core
 of [`@webcontainer/api`](https://webcontainers.io). It emulates Node.js 26.14.0.
 
-**Live demo:** <https://openwebcontainer-demo.jamiephan.workers.dev> ·
+**Live demo:** <https://owc-demo.jamiephan.net> ·
 **Docs:** [README](https://github.com/jamiephan/openwebcontainer#readme) (API reference),
 [Node.js compatibility](https://github.com/jamiephan/openwebcontainer/blob/main/docs/NODE_COMPAT.md),
 [architecture](https://github.com/jamiephan/openwebcontainer/blob/main/docs/ARCHITECTURE.md)

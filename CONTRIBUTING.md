@@ -122,7 +122,7 @@ The **CI** workflow (`.github/workflows/ci.yml`) runs on Ubuntu only. It has the
   `https://pr-<number>-openwebcontainer-demo.jamiephan.workers.dev`, and a bot comments the
   link on the PR (the comment is updated on every push). PRs from forks get no preview.
 - **Demo:** `deploy-demo` deploys each green push to `main` to
-  <https://openwebcontainer-demo.jamiephan.workers.dev> (`wrangler deploy --env demo`), then
+  <https://owc-demo.jamiephan.net> (`wrangler deploy --env demo`), then
   checks the live site.
 
 ### Demo vs. production Worker
