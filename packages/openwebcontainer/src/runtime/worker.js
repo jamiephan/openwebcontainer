@@ -16,7 +16,7 @@ import { stripSource } from './typescript.js';
 import { builtinExportNames, getBuiltin } from './builtins.js';
 import { Buffer } from '../node/buffer.js';
 import util from '../node/util.js';
-import { Console } from '../node/misc.js';
+import { Console, setupClusterWorker } from '../node/misc.js';
 import http, { externalFetch } from '../node/http.js';
 import { isLocalHost, isHostService } from '../node/net.js';
 import { Readable } from '../node/stream.js';
@@ -577,7 +577,10 @@ async function boot(d) {
   rt.init = init;
   setupChannel(d.sab);
   configureProcess(init);
-  if (!d.thread) installIpc(process);
+  if (!d.thread) {
+    installIpc(process);
+    setupClusterWorker();
+  }
   setupStdio(init);
   if (d.thread) Object.defineProperty(process, 'stdin', { configurable: true, enumerable: true, get: () => rt.thread.stdin });
   installGlobals();

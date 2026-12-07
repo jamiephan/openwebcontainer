@@ -3,6 +3,7 @@
 import EventEmitter from './events.js';
 import util from './util.js';
 import { Buffer } from './buffer.js';
+import childProcess from './child_process.js';
 import { rt } from '../runtime/rt.js';
 import process from '../runtime/process-core.js';
 import { ReadStream as TtyReadStream, WriteStream as TtyWriteStream } from '../runtime/stdio.js';
@@ -279,22 +280,141 @@ export const inspector = {
     }
   },
 };
+// cluster: fork() starts workers with child_process.fork() (NODE_UNIQUE_ID tells them apart) and
+// relays their IPC messages and exits. Servers are not shared through the primary: each worker
+// listens on its own, so a port can only be used by one worker at a time.
+class ClusterWorker extends EventEmitter {
+  constructor({ id, process: proc, state = 'none' }) {
+    super();
+    this.id = id;
+    this.process = proc;
+    this.state = state;
+    this.exitedAfterDisconnect = undefined;
+  }
+  send(...args) {
+    return this.process.send(...args);
+  }
+  isConnected() {
+    return this.process.connected;
+  }
+  isDead() {
+    return this.process.exitCode != null || this.process.signalCode != null;
+  }
+}
+class PrimaryWorker extends ClusterWorker {
+  kill(signal = 'SIGTERM') {
+    this.exitedAfterDisconnect = true;
+    if (this.process.connected) this.process.disconnect();
+    this.process.kill(signal);
+  }
+  destroy(signal) {
+    this.kill(signal);
+  }
+  disconnect() {
+    this.exitedAfterDisconnect = true;
+    if (this.process.connected) this.process.disconnect();
+    return this;
+  }
+}
+class ChildWorker extends ClusterWorker {
+  kill() {
+    this.exitedAfterDisconnect = true;
+    process.exit(0);
+  }
+  destroy() {
+    this.kill();
+  }
+  disconnect() {
+    this.exitedAfterDisconnect = true;
+    process.disconnect?.();
+    return this;
+  }
+}
+let nextWorkerId = 0;
 export const cluster = Object.assign(new EventEmitter(), {
   isMaster: true,
   isPrimary: true,
   isWorker: false,
+  Worker: ClusterWorker,
   workers: {},
   settings: {},
   SCHED_NONE: 1,
   SCHED_RR: 2,
   schedulingPolicy: 2,
-  fork: unsupported('cluster', 'fork'),
-  setupPrimary() {},
-  setupMaster() {},
+  setupPrimary(settings) {
+    cluster.settings = {
+      args: process.argv.slice(2),
+      exec: process.argv[1],
+      execArgv: process.execArgv,
+      silent: false,
+      ...cluster.settings,
+      ...settings,
+    };
+    cluster.emit('setup', cluster.settings);
+  },
+  fork(env) {
+    cluster.setupPrimary();
+    const { exec, args, execArgv, silent, cwd, stdio, serialization } = cluster.settings;
+    const id = ++nextWorkerId;
+    const child = childProcess.fork(exec, args, {
+      env: { ...process.env, ...env, NODE_UNIQUE_ID: String(id) },
+      execArgv,
+      silent,
+      cwd,
+      stdio,
+      serialization,
+    });
+    const worker = new PrimaryWorker({ id, process: child });
+    cluster.workers[id] = worker;
+    // Node reports 'online' when the worker has started, after 'fork'
+    child.on('spawn', () =>
+      process.nextTick(() => {
+        worker.state = 'online';
+        worker.emit('online');
+        cluster.emit('online', worker);
+      }),
+    );
+    child.on('message', (message, handle) => {
+      worker.emit('message', message, handle);
+      cluster.emit('message', worker, message, handle);
+    });
+    child.on('error', (err) => worker.emit('error', err));
+    child.once('disconnect', () => {
+      worker.state = 'disconnected';
+      worker.emit('disconnect');
+      cluster.emit('disconnect', worker);
+    });
+    child.once('exit', (code, signal) => {
+      worker.state = 'dead';
+      delete cluster.workers[id];
+      worker.emit('exit', code, signal);
+      cluster.emit('exit', worker, code, signal);
+    });
+    process.nextTick(() => cluster.emit('fork', worker));
+    return worker;
+  },
   disconnect(cb) {
-    cb?.();
+    const workers = Object.values(cluster.workers);
+    for (const w of workers) w.disconnect();
+    if (cb) process.nextTick(cb);
   },
 });
+cluster.setupMaster = cluster.setupPrimary;
+
+/** At startup: a process forked by cluster.fork() becomes a worker (like Node, the id is consumed). */
+export function setupClusterWorker() {
+  if (process.env.NODE_UNIQUE_ID === undefined) return;
+  const id = Number(process.env.NODE_UNIQUE_ID) | 0;
+  delete process.env.NODE_UNIQUE_ID;
+  const worker = new ChildWorker({ id, process, state: 'online' });
+  process.on('message', (message, handle) => worker.emit('message', message, handle));
+  process.once('disconnect', () => {
+    worker.emit('disconnect');
+    if (!worker.exitedAfterDisconnect) process.exit(0);
+  });
+  Object.assign(cluster, { isMaster: false, isPrimary: false, isWorker: true, worker, workers: undefined });
+  for (const k of ['fork', 'setupPrimary', 'setupMaster', 'disconnect']) delete cluster[k];
+}
 export const dgram = { createSocket: unsupported('dgram', 'createSocket'), Socket: class Socket extends EventEmitter {} };
 // http2: no HTTP/2 transport in the browser, but the module surface exists so code that only
 // references it (instanceof checks, constants — e.g. Hono's node adapter, Astro) loads.
