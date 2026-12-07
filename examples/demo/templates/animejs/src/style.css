@@ -1,0 +1,50 @@
+:root {
+  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+  color: #f3f4f6;
+  background: #0f1117;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+}
+
+main {
+  text-align: center;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cols), 28px);
+  gap: 8px;
+  justify-content: center;
+  margin: 32px 0;
+}
+
+.square {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: #ff4b4b;
+  cursor: pointer;
+}
+
+button {
+  font: inherit;
+  padding: 8px 18px;
+  border: 1px solid #374151;
+  border-radius: 8px;
+  color: inherit;
+  background: #1f2937;
+  cursor: pointer;
+}
+
+p {
+  color: #9ca3af;
+}
+
+code {
+  font-family: ui-monospace, Consolas, monospace;
+}

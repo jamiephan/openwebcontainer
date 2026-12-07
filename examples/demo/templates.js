@@ -150,6 +150,37 @@ export const templates = {
     test: { port: 4200, expect: 'Congratulations! Your app is running.' },
   },
 
+  // ------------------------------------------------------------------ graphics & P2P (Vite)
+  threejs: {
+    label: 'Three.js',
+    group: 'Graphics & P2P',
+    // changes: the counter starter replaced with a lit, rotating Three.js mesh and OrbitControls
+    source: 'npm create vite@latest -- --template vanilla + three',
+    open: 'src/main.js',
+    command: 'npm install && npm run dev',
+    test: { port: 5173, expect: 'Hello, Three.js' },
+  },
+  animejs: {
+    label: 'anime.js',
+    group: 'Graphics & P2P',
+    // changes: the counter starter replaced with a staggered grid animation (anime.js 5 API)
+    source: 'npm create vite@latest -- --template vanilla + animejs',
+    open: 'src/main.js',
+    command: 'npm install && npm run dev',
+    test: { port: 5173, expect: 'Hello, anime.js' },
+  },
+  webtorrent: {
+    label: 'WebTorrent',
+    group: 'Graphics & P2P',
+    // changes: the counter starter replaced with a seed/download UI. WebTorrent runs in the
+    // preview page (WebRTC peers, wss:// trackers), not in Node, since the container has no UDP or
+    // raw TCP; it imports the package's prebuilt browser bundle so Vite needs no Node polyfills
+    source: 'npm create vite@latest -- --template vanilla + webtorrent',
+    open: 'src/main.js',
+    command: 'npm install && npm run dev',
+    test: { port: 5173, expect: 'WebTorrent in the browser' },
+  },
+
   // ------------------------------------------------------------------ docs & tooling
   storybook: {
     label: 'Storybook (React)',
