@@ -48,7 +48,7 @@
   },
   "devDependencies": {
     "@sqlite.org/sqlite-wasm": "3.54.1-build1",
-    "acorn": "^8.19.0",
+    "acorn": "^8.19.2",
     "buffer": "^6.0.3",
     "events": "^3.3.0",
     "readable-stream": "^4.7.0",
