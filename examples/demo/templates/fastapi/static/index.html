@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Plant shelf</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --accent: light-dark(#2b8a3e, #8ce99a);
+        --line: light-dark(#d8e0d9, #3a463c);
+        font: 16px/1.5 system-ui, sans-serif;
+      }
+      main { max-width: 32rem; margin: 12vh auto; padding: 0 1rem; }
+      h1 { margin: 0; font-size: 2rem; }
+      a { color: var(--accent); }
+      ul { margin: 1.5rem 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+      li { display: flex; gap: 1rem; align-items: baseline; padding: 0.7rem 0; border-bottom: 1px solid var(--line); }
+      li span { flex: 1; opacity: 0.7; }
+      form { display: flex; gap: 0.5rem; }
+      input, button { font: inherit; color: inherit; padding: 0.45rem 0.75rem; border: 1px solid var(--line); border-radius: 0.4rem; background: none; }
+      input[name='name'] { flex: 1; min-width: 0; }
+      input[type='number'] { width: 5rem; }
+      button { cursor: pointer; color: var(--accent); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Plant shelf</h1>
+      <p>Served by FastAPI. Every change goes through its JSON API: see the <a href="/docs">generated docs</a>.</p>
+      <ul></ul>
+      <form>
+        <input name="name" placeholder="Plant" aria-label="Plant" required>
+        <input name="water_every" type="number" min="1" max="60" value="7" aria-label="Days between waterings">
+        <button>Add</button>
+      </form>
+    </main>
+    <script type="module">
+      const list = document.querySelector('ul');
+      const form = document.querySelector('form');
+
+      async function refresh() {
+        const plants = await (await fetch('/plants')).json();
+        list.replaceChildren(
+          ...Object.entries(plants).map(([number, plant]) => {
+            const item = document.createElement('li');
+            const [name, schedule, remove] = ['strong', 'span', 'button'].map((tag) => item.appendChild(document.createElement(tag)));
+            name.textContent = plant.name;
+            schedule.textContent = `water every ${plant.water_every} days`;
+            remove.textContent = 'Remove';
+            remove.onclick = async () => {
+              await fetch(`/plants/${number}`, { method: 'DELETE' });
+              refresh();
+            };
+            return item;
+          }),
+        );
+      }
+
+      form.onsubmit = async (event) => {
+        event.preventDefault();
+        await fetch('/plants', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(Object.fromEntries(new FormData(form))),
+        });
+        form.reset();
+        refresh();
+      };
+
+      refresh();
+    </script>
+  </body>
+</html>

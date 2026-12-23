@@ -1,0 +1,16 @@
+:root { color-scheme: light dark; --accent: #6b6fd1; }
+body { margin: 0; font: 16px/1.6 system-ui, sans-serif; }
+nav { display: flex; gap: 1.25rem; padding: 0.9rem 1.5rem; background: var(--accent); }
+nav a { color: white; font-weight: 600; text-decoration: none; }
+main { max-width: 36rem; margin: 2rem auto; padding: 0 1.25rem; }
+h1 { margin: 0; }
+.lead, time { opacity: 0.65; }
+form { display: grid; gap: 0.6rem; margin: 1.5rem 0 2rem; }
+input, textarea, button { font: inherit; padding: 0.55rem 0.75rem; border: 1px solid #8886; border-radius: 8px; }
+button { justify-self: start; border: 0; background: var(--accent); color: white; cursor: pointer; }
+article { border-top: 1px solid #8884; padding: 0.9rem 0 0; }
+article p { margin: 0.25rem 0 0.9rem; }
+time { font-size: 0.8rem; margin-left: 0.5rem; }
+.notice { padding: 0.5rem 0.75rem; border-radius: 8px; background: #2e9e5b33; }
+.notice.error { background: #d9483b33; }
+th { text-align: left; vertical-align: top; padding-right: 1.5rem; }

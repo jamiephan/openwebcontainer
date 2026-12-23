@@ -38,8 +38,8 @@ workers_dev = true
 [env.demo.vars]
 # Locked down for a public site. The npm mirror (/__owc/npm) always uses NPM_REGISTRY and is not
 # affected by this list, so `npm install` keeps working. Google Fonts is for `next/font/google`
-# in the Next.js starter.
-ALLOWED_HOSTS = "registry.npmjs.org,*.npmjs.org,github.com,*.github.com,*.githubusercontent.com,example.com,jsonplaceholder.typicode.com,fonts.googleapis.com,fonts.gstatic.com"
+# in the Next.js starter. PyPI, RubyGems and Packagist are for pip, gem and composer.
+ALLOWED_HOSTS = "registry.npmjs.org,*.npmjs.org,github.com,*.github.com,*.githubusercontent.com,example.com,jsonplaceholder.typicode.com,fonts.googleapis.com,fonts.gstatic.com,pypi.org,files.pythonhosted.org,rubygems.org,*.rubygems.org,packagist.org,*.packagist.org,getcomposer.org"
 BLOCK_PRIVATE = "true"
 # Raw TCP is not needed by the demo templates.
 RELAY_ENABLED = "false"

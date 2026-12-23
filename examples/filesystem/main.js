@@ -1,6 +1,6 @@
 // The page and the processes share one in-memory POSIX file system. Paths given to wc.fs are
 // relative to the working directory (wc.workdir), like a process's cwd.
-import { WebContainer } from 'openwebcontainer';
+import { WebContainer } from '@openwebcontainer/nodejs';
 
 const logEl = document.getElementById('log');
 const log = (text, cls = '') => logEl.append(Object.assign(document.createElement('span'), { className: cls, textContent: text + '\n' }));

@@ -1,6 +1,6 @@
 // Everything a process can do with the outside world: each spawn() is a real process (a Web
 // Worker) with its own argv, env, cwd, stdin and exit code.
-import { WebContainer } from 'openwebcontainer';
+import { WebContainer } from '@openwebcontainer/nodejs';
 
 const logEl = document.getElementById('log');
 const log = (text, cls = '') => logEl.append(Object.assign(document.createElement('span'), { className: cls, textContent: text + '\n' }));

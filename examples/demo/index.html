@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="theme-color" content="#151a21" />
-    <title>OpenWebContainer — Node.js in your browser</title>
+    <title>OpenWebContainer — Node.js, Python, Ruby, PHP and Java in your browser</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="xterm.css" />
     <link rel="stylesheet" href="demo.css" />
@@ -24,6 +24,8 @@
         </a>
       </nav>
       <div class="templates">
+        <label for="language">Language</label>
+        <select id="language" title="Programming language: picking one loads its first template"></select>
         <label for="template">Template</label>
         <select id="template" title="Starter template: picking one loads it"></select>
         <button id="load" class="icon-btn" title="Restart this template (discards changes)" aria-label="Restart template">
@@ -94,7 +96,7 @@
         <div class="pane-title term-bar">
           <div id="tabs" class="tabs" role="tablist"></div>
           <button id="new-tab" title="New terminal (Ctrl+Shift+T)" aria-label="New terminal">+</button>
-          <span class="hint">jsh — try <code>ls</code>, <code>npm i</code>, <code>node</code>, <code>cmd &amp;</code></span>
+          <span class="hint" id="hint"></span>
         </div>
         <div id="term"></div>
         <div id="term-keys" class="term-keys" role="toolbar" aria-label="Terminal keys"></div>

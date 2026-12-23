@@ -8,5 +8,5 @@
 
 - [ ] `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings`
 - [ ] `cargo test --workspace`
-- [ ] `node --test packages/openwebcontainer/test/node-polyfills/`
+- [ ] `node --test packages/nodejs/test/node-polyfills/`
 - [ ] `npm run build && node tests/e2e/run.mjs --stress` (runtime / browser changes; `--all` adds every demo template and example)

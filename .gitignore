@@ -1,7 +1,7 @@
 target/
 node_modules/
 dist/
-packages/openwebcontainer/wasm/
+packages/nodejs/wasm/
 .wrangler/
 *.log
 .claude/

@@ -30,9 +30,25 @@
         { "type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value==='owc-jsmod')].version" },
         { "type": "toml", "path": "crates/owc-proxy/Cargo.toml", "jsonpath": "$.package.version" },
         { "type": "toml", "path": "crates/owc-proxy/Cargo.lock", "jsonpath": "$.package[?(@.name.value==='owc-proxy')].version" },
-        { "type": "json", "path": "packages/openwebcontainer/package.json", "jsonpath": "$.version" },
-        { "type": "json", "path": "package-lock.json", "jsonpath": "$.packages['packages/openwebcontainer'].version" },
-        { "type": "generic", "path": "packages/openwebcontainer/src/runtime/process-core.js" }
+        { "type": "json", "path": "packages/nodejs/package.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "package-lock.json", "jsonpath": "$.packages['packages/nodejs'].version" },
+        { "type": "json", "path": "packages/python/package.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "packages/python/package.json", "jsonpath": "$.peerDependencies['@openwebcontainer/nodejs']" },
+        { "type": "json", "path": "package-lock.json", "jsonpath": "$.packages['packages/python'].version" },
+        { "type": "json", "path": "package-lock.json", "jsonpath": "$.packages['packages/python'].peerDependencies['@openwebcontainer/nodejs']" },
+        { "type": "json", "path": "packages/ruby/package.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "packages/ruby/package.json", "jsonpath": "$.peerDependencies['@openwebcontainer/nodejs']" },
+        { "type": "json", "path": "package-lock.json", "jsonpath": "$.packages['packages/ruby'].version" },
+        { "type": "json", "path": "package-lock.json", "jsonpath": "$.packages['packages/ruby'].peerDependencies['@openwebcontainer/nodejs']" },
+        { "type": "json", "path": "packages/php/package.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "packages/php/package.json", "jsonpath": "$.peerDependencies['@openwebcontainer/nodejs']" },
+        { "type": "json", "path": "package-lock.json", "jsonpath": "$.packages['packages/php'].version" },
+        { "type": "json", "path": "package-lock.json", "jsonpath": "$.packages['packages/php'].peerDependencies['@openwebcontainer/nodejs']" },
+        { "type": "json", "path": "packages/java/package.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "packages/java/package.json", "jsonpath": "$.peerDependencies['@openwebcontainer/nodejs']" },
+        { "type": "json", "path": "package-lock.json", "jsonpath": "$.packages['packages/java'].version" },
+        { "type": "json", "path": "package-lock.json", "jsonpath": "$.packages['packages/java'].peerDependencies['@openwebcontainer/nodejs']" },
+        { "type": "generic", "path": "packages/nodejs/src/runtime/process-core.js" }
       ]
     }
   }

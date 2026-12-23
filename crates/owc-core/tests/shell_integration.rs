@@ -310,3 +310,53 @@ fn worker_threads_get_their_own_events() {
     assert!(!k.net_is_listening(port));
     assert!(k.is_alive(pid));
 }
+
+#[test]
+fn shebang_runs_any_interpreter_on_path() {
+    // `python3` is installed as a node script, the way language packages install their commands.
+    let (_pool, _host, k) = setup();
+    let write = |p: &str, s: &str| {
+        k.with_vfs(|v| v.write_file(p, s.as_bytes(), owc_core::vfs::WriteOpts::overwrite()).unwrap());
+    };
+    write("/usr/local/bin/python3", "#!/usr/bin/env node\n");
+    write("/home/project/a", "#!/usr/bin/env python3\nprint(1)\n");
+    write("/home/project/b", "#!/usr/bin/python3 -u\nprint(1)\n");
+    let env = [("PATH".to_string(), "/usr/local/bin:/bin".to_string())].into_iter().collect();
+    let resolve = |f: &str| {
+        let mut argv = vec![f.to_string(), "x".to_string()];
+        k.resolve_command(&mut argv, "/home/project", &env).unwrap();
+        argv
+    };
+    assert_eq!(resolve("./a"), ["node", "/usr/local/bin/python3", "/home/project/a", "x"]);
+    assert_eq!(resolve("./b"), ["node", "/usr/local/bin/python3", "-u", "/home/project/b", "x"]);
+}
+
+#[test]
+fn blocking_sockets_queue_connections_and_buffer_bytes() {
+    use owc_core::errno::Errno;
+    use owc_core::kernel::blocking::Ready;
+    let (mut pool, _host, k) = setup();
+    let port = k.blocking_listen(50, 8000).unwrap();
+    assert_eq!(k.blocking_accept(50, port), Err(Errno::EAGAIN));
+    assert_eq!(k.blocking_accept(51, port), Err(Errno::EINVAL));
+
+    // poll() waits for the connection, then for its bytes
+    let wait = k.blocking_poll(vec![port], vec![], None);
+    let client = k.blocking_connect(51, port).unwrap();
+    assert_eq!(pool.run_until(wait), Ready { ports: vec![port], socks: vec![] });
+    let (server, _) = k.blocking_accept(50, port).unwrap();
+    assert_eq!(k.blocking_recv(server, 10, false), Err(Errno::EAGAIN));
+    k.blocking_send(client, b"hello".to_vec()).unwrap();
+    assert_eq!(pool.run_until(k.blocking_poll(vec![], vec![server], None)).socks, [server]);
+    assert_eq!(k.blocking_recv(server, 2, true).unwrap(), b"he");
+    assert_eq!(k.blocking_recv(server, 2, false).unwrap(), b"he");
+
+    // buffered bytes survive the peer closing; then end of stream, and writes fail
+    k.blocking_close(client);
+    assert_eq!(k.blocking_recv(server, 10, false).unwrap(), b"llo");
+    assert_eq!(k.blocking_recv(server, 10, false).unwrap(), b"");
+    assert_eq!(k.blocking_send(server, b"x".to_vec()), Err(Errno::EPIPE));
+
+    // a timeout resolves with nothing ready
+    assert_eq!(pool.run_until(k.blocking_poll(vec![port], vec![], Some(5.0))), Ready::default());
+}

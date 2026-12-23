@@ -50,6 +50,61 @@ export const tests = [
     },
   },
   {
+    name: 'owc:host blocking sockets serve a preview, and shebangs find interpreters on PATH',
+    async fn(page) {
+      await mount(page, {
+        // one blocking accept/recv/send loop, the way a Python or Ruby server works
+        'block.js': file(`const { net } = require('owc:host');
+          const port = net.listen(8123);
+          if (net.accept(port, 20) !== null) throw new Error('accept should time out');
+          for (let i = 0; i < 2; i++) {
+            const c = net.accept(port);
+            let req = '';
+            while (!req.includes('\\r\\n\\r\\n')) req += Buffer.from(net.recv(c.id));
+            net.send(c.id, Buffer.from('HTTP/1.0 200 OK\\r\\n\\r\\nblocking ' + req.split(' ')[1]));
+            net.close(c.id);
+          }`),
+        'interp.js': file('console.log(process.argv.slice(2).map((a) => a.split("/").pop()).join())'),
+        'script.foo': file('#!/usr/bin/foolang -x\n'),
+      });
+      const url = await page.evaluate(
+        () => new Promise((resolve) => {
+          const off = window.wc.on('server-ready', (p, u) => p === 8123 && (off(), resolve(u)));
+          window.wc.spawn('node', ['block.js']).then((p) => (window.__block = p));
+        }),
+      );
+      assert.equal(await page.evaluate(async (u) => (await fetch(u + 'hi')).text(), url), 'blocking /hi');
+      const r = await sh(page, 'curl -s http://localhost:8123/again');
+      assert.equal(r.out.trim(), 'blocking /again');
+      assert.equal(await page.evaluate(() => window.__block.exit), 0);
+      const s = await sh(page, '(echo "#!/usr/bin/env node"; cat interp.js) > /usr/local/bin/foolang; chmod +x /usr/local/bin/foolang script.foo; ./script.foo a');
+      assert.equal(s.out.trim(), '-x,script.foo,a', s.out);
+    },
+  },
+  {
+    name: 'preview: cookies set by a server come back on later requests',
+    async fn(page) {
+      await mount(page, {
+        'cookies.js': file(`require('http').createServer((q, s) => {
+          if (q.url === '/login') s.setHeader('Set-Cookie', ['sid=42; Path=/; HttpOnly', 'theme=dark; Path=/']);
+          s.end(String(q.headers.cookie));
+        }).listen(8124)`),
+      });
+      const got = await page.evaluate(async () => {
+        const ready = new Promise((resolve) => {
+          const off = window.wc.on('server-ready', (p, u) => p === 8124 && (off(), resolve(u)));
+        });
+        const proc = await window.wc.spawn('node', ['cookies.js']);
+        const url = await ready;
+        const get = async (path, init) => (await fetch(url + path, init)).text();
+        const out = [await get(''), await get('login'), await get('x'), await get('x', { credentials: 'omit' })];
+        proc.kill();
+        return out;
+      });
+      assert.deepEqual(got, ['undefined', 'undefined', 'sid=42; theme=dark', 'undefined']);
+    },
+  },
+  {
     name: 'fs API: mount, readFile, readdir, writeFile, rm, export',
     async fn(page) {
       await mount(page, { 'a.txt': file('hello'), dir: { directory: { 'b.json': file('{"x":1}') } }, bin: { file: { contents: [0, 1, 2, 255] } } });

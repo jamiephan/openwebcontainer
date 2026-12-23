@@ -395,6 +395,11 @@ impl OwcKernel {
     }
 
     /// Mount a FileSystemTree (JSON with `{"$bytes": base64}` for binary contents).
+    pub fn chmod(&self, p: String, mode: u32) -> Result<(), JsValue> {
+        let a = self.abs(&p);
+        self.k.with_vfs(|v| v.chmod(&a, mode)).map_err(|e| errno_err(e, "chmod", &p))
+    }
+
     #[wasm_bindgen(js_name = mountTree)]
     pub fn mount_tree(&self, tree_json: String, mount_point: Option<String>) -> Result<u32, JsValue> {
         let tree: Value = serde_json::from_str(&tree_json).map_err(|e| str_err(&e.to_string()))?;

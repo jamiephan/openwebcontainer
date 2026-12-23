@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Sinatra on OpenWebContainer</title>
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <main>
+      <h1>Hello from Sinatra</h1>
+      <p>Ruby <%= RUBY_VERSION %> served this page at <%= Time.now.strftime('%H:%M:%S') %>.</p>
+
+      <form method="post" action="notes">
+        <input name="note" placeholder="Write a note" autocomplete="off" required>
+        <button>Add</button>
+      </form>
+
+      <ul>
+        <% NOTES.reverse_each do |note| %>
+          <li><%= h note %></li>
+        <% end %>
+      </ul>
+
+      <p><a href="api/notes">View as JSON</a></p>
+    </main>
+  </body>
+</html>

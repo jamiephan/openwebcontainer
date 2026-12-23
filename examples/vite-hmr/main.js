@@ -1,7 +1,7 @@
 // A dev server with hot module replacement. Vite's HMR WebSocket is tunnelled through the
 // Service Worker, and file changes made from the page trigger the same file watchers an editor
 // save would.
-import { WebContainer } from 'openwebcontainer';
+import { WebContainer } from '@openwebcontainer/nodejs';
 
 const $ = (id) => document.getElementById(id);
 const log = (text, cls = '') => $('log').append(Object.assign(document.createElement('span'), { className: cls, textContent: text }));

@@ -23,6 +23,12 @@ export const templateTests = Object.entries(templates)
         },
         [key, dir, unpackTemplate.toString()],
       );
+      if (!t.test.port) {
+        const r = await run(page, 'sh', ['-c', t.command], { cwd: dir });
+        assert.equal(r.code, 0, `${t.command} failed:\n${r.out.slice(-3000)}`);
+        assert.ok(r.out.includes(t.test.expect), `output lacks "${t.test.expect}":\n${r.out.slice(-3000)}`);
+        return;
+      }
       // "npm install && npm run dev" -> install synchronously, then start in the background
       const [install, ...rest] = t.command.split('&&').map((s) => s.trim());
       const start = rest.join(' && ') || install;

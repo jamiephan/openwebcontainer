@@ -3,6 +3,7 @@
 | Example | Shows |
 |---|---|
 | [`hello-node`](hello-node/main.js) | `WebContainer.boot()`, `mount()`, `spawn('node')`, streaming output, exit codes |
+| [`languages`](languages/main.js) | `boot({ languages })` with Python, Ruby, PHP and Java, sharing files and pipes |
 | [`express-preview`](express-preview/main.js) | `npm install`, a long-running server, `port` / `server-ready` events, preview iframe, `fetch()` to the server from the page |
 | [`terminal`](terminal/main.js) | an interactive `jsh` shell on a pseudo terminal (`terminal: { cols, rows }`, `resize()`) with xterm.js |
 | [`filesystem`](filesystem/main.js) | `wc.fs` (`writeFile`, `readFile`, `readdir`, `mkdir`, `rename`, `rm`, `stat`, `exists`, `watch`), `export()` as JSON and binary, `mount(…, { mountPoint })` |
@@ -10,15 +11,15 @@
 | [`vite-hmr`](vite-hmr/main.js) | a Vite dev server, editing files from the page, hot module replacement over the tunnelled WebSocket |
 | [`demo`](demo/) | the full demo IDE (Monaco, file tree, terminal tabs, preview) with framework starters in [`demo/templates/`](demo/templates/) |
 
-Each example is an `index.html` and a `main.js` that imports `openwebcontainer` the same way an
+Each example is an `index.html` and a `main.js` that imports `@openwebcontainer/*` the same way an
 app using the npm package does. They run on the live demo at
 <https://openwebcontainer-demo.jamiephan.workers.dev/examples/>. Locally, `npm run build` bundles
-them into `dist/web/examples/<name>/` (the import points at the built `/openwebcontainer.js`),
+them into `dist/web/examples/<name>/` (the imports point at the built packages, `/openwebcontainer.js` and `/lang/<name>/index.js`),
 and `npm run dev` serves them at <http://127.0.0.1:8787/examples/>.
 
 To use an example in your own project:
 
-1. Run `npm install openwebcontainer`.
+1. Run `npm install @openwebcontainer/nodejs`.
 2. Copy `main.js` into your project.
 3. Serve the page cross-origin isolated, with the package's static assets reachable. See
    [hosting requirements](../README.md#hosting-requirements).

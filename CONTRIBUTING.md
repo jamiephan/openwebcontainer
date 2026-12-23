@@ -13,7 +13,7 @@ Requirements:
 
 ```bash
 npm ci
-npm run build      # wasm-pack (owc-wasm) + esbuild → packages/openwebcontainer/dist and dist/web
+npm run build      # wasm-pack (owc-wasm) + esbuild → packages/*/dist and dist/web
 npm run dev        # wrangler dev: demo + proxy on http://127.0.0.1:8787 (PORT=… to change)
 ```
 
@@ -23,14 +23,15 @@ npm run dev        # wrangler dev: demo + proxy on http://127.0.0.1:8787 (PORT=�
 - the API examples at `/examples/` (see [`examples/README.md`](examples/README.md))
 - the proxy at `/__owc/*`
 
-`npm run build` produces two outputs:
+`npm run build` produces these outputs:
 
-- `packages/openwebcontainer/dist/`: the npm package (`openwebcontainer.js`, `owc-kernel.js`, `owc-sw.js`,
+- `packages/nodejs/dist/`: the npm package (`openwebcontainer.js`, `owc-kernel.js`, `owc-sw.js`,
   `owc-runtime.js`, `owc_wasm_bg.wasm`, `owc-sqlite3.wasm`, `index.d.ts`)
+- `packages/{python,ruby,php,java}/dist/`: the language packages
 - `dist/web/`: the demo site (package files, demo, examples, templates, `_headers`)
 
-To try a local build in another project, run `npm pack` in `packages/openwebcontainer`, then
-install the resulting tarball.
+To try a local build in another project, run `npm pack` in the packages it uses, then
+install the resulting tarballs.
 
 Repository layout:
 
@@ -39,12 +40,16 @@ crates/owc-core        kernel, VFS, shell, coreutils/applets, npm, resolver, mod
 crates/owc-jsmod       JS module lexer: ESM rewriting + CJS export detection (Rust, no deps)
 crates/owc-wasm        wasm-bindgen bindings (kernel + crypto/zlib primitives)
 crates/owc-proxy       Cloudflare Worker in Rust (standalone cargo project): proxy, npm mirror, relay, static hosting
-packages/openwebcontainer
+packages/nodejs
   src/index.js         public API + host (workers, SAB syscalls, SW bridge)
   src/sw.js            Service Worker: module serving, previews, preview runtime, WS relay
   src/runtime/         worker runtime: syscalls, process, loader, timers, stdio
   src/node/            Node.js builtin modules
   test/node-polyfills/ parity tests of the builtins against real Node
+packages/{python,ruby,php,java}
+  build.mjs            fills dist/ (see scripts/languages.mjs)
+  src/index.js         the LanguagePackage: commands and asset URLs
+  src/launcher.js      runs in the container and hosts the language's wasm runtime
 examples/              small API examples; examples/demo is the demo IDE and its templates
 tests/e2e              Playwright end-to-end tests
 scripts/               build, dev, test and worker-build scripts
@@ -57,7 +62,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the pieces fit together
 ```bash
 cargo test --workspace                                   # kernel, shell, npm, VFS, resolver, lexer
 cargo test --manifest-path crates/owc-proxy/Cargo.toml   # proxy logic
-node --test packages/openwebcontainer/test/node-polyfills/  # builtins vs. real Node
+node --test packages/nodejs/test/node-polyfills/  # builtins vs. real Node
 npm test                                                 # all of the above except the proxy, then build + e2e (core)
 ```
 
@@ -69,7 +74,15 @@ node tests/e2e/run.mjs                   # core suite (default)
 node tests/e2e/run.mjs --stress          # core + slower npm/Vite/HMR tests
 node tests/e2e/run.mjs --templates       # install, start and render every demo template
 node tests/e2e/run.mjs --examples        # every example in examples/*/
+node tests/e2e/run.mjs --languages       # Python, Ruby, PHP and Java (--only python: for one)
 node tests/e2e/run.mjs --all             # everything
+```
+
+To work on one language without rebuilding the rest, build it into a copy of the site:
+
+```bash
+node scripts/languages.mjs python --web /tmp/web-python
+node tests/e2e/run.mjs --languages --only python: --web /tmp/web-python
 ```
 
 Useful flags:
@@ -93,7 +106,7 @@ Before opening a PR, run what CI runs:
 cargo fmt --all --check && cargo fmt --manifest-path crates/owc-proxy/Cargo.toml --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace && cargo test --manifest-path crates/owc-proxy/Cargo.toml
-node --test packages/openwebcontainer/test/node-polyfills/
+node --test packages/nodejs/test/node-polyfills/
 npm run build && node tests/e2e/run.mjs --all   # what CI runs; --stress is a quicker subset
 ```
 
@@ -154,14 +167,14 @@ manages them from the commit history:
    - `fix`/`perf`/`deps` → patch
    - breaking → major (minor while the version is below 1.0)
 
-   One version covers the whole repo: the Cargo workspace, `owc-proxy`, the `openwebcontainer`
-   npm package, both lockfiles and `process.versions.owc`.
+   One version covers the whole repo: the Cargo workspace, `owc-proxy`, all
+   `@openwebcontainer/*` npm packages, both lockfiles and `process.versions.owc`.
 2. Merging the release PR creates the `vX.Y.Z` tag and a GitHub Release. The *Release*
    workflow then:
    - builds and tests the tag
-   - attaches the npm tarball, the web bundle and `SHA256SUMS.txt`
+   - attaches the npm tarballs, the web bundle and `SHA256SUMS.txt`
    - deploys the Worker to Cloudflare (`production` environment)
-   - publishes the npm package with provenance
+   - publishes the npm packages with provenance
 3. *Actions → Release → Run workflow* redeploys the current `main` without cutting a release.
 
 ### One-time repository setup
@@ -169,7 +182,7 @@ manages them from the commit history:
 | Setting | Why |
 |---|---|
 | Secrets `CLOUDFLARE_API_TOKEN` (template *Edit Cloudflare Workers*) and `CLOUDFLARE_ACCOUNT_ID` | Cloudflare deploys. They are skipped with a notice until these are set. |
-| npm Trusted Publisher on npmjs.com (repo `jamiephan/openwebcontainer`, workflow `release.yml`) | Publishes to npm via OIDC, with no token. |
+| npm Trusted Publisher on npmjs.com for **each** `@openwebcontainer/*` package (the scope and a first version of each package must exist before one can be configured; repo `jamiephan/openwebcontainer`, workflow `release.yml`) | Publishes to npm via OIDC, with no token. |
 | Secret `RELEASE_PLEASE_TOKEN` (optional: a fine-grained PAT with *contents* and *pull requests* write) | Lets CI run on release PRs. Without it, push an empty commit to the release PR or re-run the checks manually. |
 | *Settings → Actions → General → Allow GitHub Actions to create and approve pull requests* | Required for release-please with the default token. |
 | Branch protection on `main`: require *CI passed* and *Conventional Commit title*, squash merge only | Keeps `main` releasable. |

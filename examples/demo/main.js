@@ -1,6 +1,10 @@
 // OpenWebContainer demo: a tiny in-browser IDE (files, Monaco editor, terminals, live preview).
-import { WebContainer } from './openwebcontainer.js';
-import { templates, fetchTemplate } from './templates.js';
+import { WebContainer } from '@openwebcontainer/nodejs';
+import { python } from '@openwebcontainer/python';
+import { ruby } from '@openwebcontainer/ruby';
+import { php } from '@openwebcontainer/php';
+import { java } from '@openwebcontainer/java';
+import { templates, languages, languageOf, fetchTemplate } from './templates.js';
 import { tabs, newTab, closeTab, closeAllTabs, attachTerminals, selectTab, initTerminals, showError, runInFirstTab } from './terminals.js';
 import { createEditor } from './editor.js';
 import { createExplorer } from './explorer.js';
@@ -14,10 +18,16 @@ const status = (text, ok = false) => {
   $('status').classList.toggle('ok', ok);
 };
 
-/** Fill the template <select> from templates.js (`label`, optional `group` → <optgroup>). */
-function populateTemplates(select) {
+/** Show template `name` in the pickers: its language, and that language's templates (`group` → <optgroup>). */
+function showTemplate(name) {
+  const language = languageOf(name);
+  $('language').value = language;
+  $('hint').replaceChildren('jsh — try ', ...languages[language].hint.flatMap((cmd, i) => [i ? ', ' : '', Object.assign(document.createElement('code'), { textContent: cmd })]));
+  const select = $('template');
+  select.replaceChildren();
   const groups = new Map();
   for (const [key, t] of Object.entries(templates)) {
+    if (languageOf(key) !== language) continue;
     const option = new Option(t.label ?? key, key);
     if (t.source) option.title = t.source;
     if (!t.group) {
@@ -32,8 +42,9 @@ function populateTemplates(select) {
     }
     group.appendChild(option);
   }
+  select.value = name;
 }
-populateTemplates($('template'));
+for (const [key, l] of Object.entries(languages)) $('language').add(new Option(l.label, key));
 const layout = initLayout({
   // Monaco and xterm measure themselves (automaticLayout / ResizeObserver) once their pane shows.
   onView: (view) => view === 'terminal' && tabs.length && selectTab(tabs.find((t) => t.el.classList.contains('active')) ?? tabs[0]),
@@ -124,7 +135,7 @@ const container = new Proxy(
 
 async function boot() {
   const t0 = performance.now();
-  const instance = await WebContainer.boot();
+  const instance = await WebContainer.boot({ languages: [python(), ruby(), php(), java()] });
   instance.on('server-ready', (port, url) => {
     if (instance !== wc) return;
     showPreview(url);
@@ -198,12 +209,14 @@ async function loadTemplate(name) {
   if (switching) return;
   const dirty = editor.dirtyPaths();
   if (dirty.length && !confirm(`Discard unsaved changes in ${dirty.join(', ')}?`)) {
-    if (loaded) $('template').value = loaded;
+    if (loaded) showTemplate(loaded);
     return;
   }
   const label = t.label ?? name;
+  showTemplate(name);
   switching = true;
-  $('load').disabled = $('template').disabled = true;
+  const controls = [$('load'), $('template'), $('language')];
+  for (const c of controls) c.disabled = true;
   try {
     status(`loading ${label}…`);
     let files;
@@ -211,7 +224,7 @@ async function loadTemplate(name) {
       files = await fetchTemplate(name);
     } catch (e) {
       console.error(e);
-      if (loaded) $('template').value = loaded;
+      if (loaded) showTemplate(loaded);
       return status(`could not load template "${name}": ${e.message}`);
     }
     // Full switch: stop everything and start over in a fresh container.
@@ -248,17 +261,19 @@ async function loadTemplate(name) {
     clearPreview(`Switching to ${label} failed: ${e.message}`);
   } finally {
     switching = false;
-    $('load').disabled = $('template').disabled = false;
+    for (const c of controls) c.disabled = false;
   }
 }
 
+// Picking a language loads its first template (Node.js: the default one).
+const firstOf = (language) => (language === 'nodejs' && 'express' in templates ? 'express' : Object.keys(templates).find((k) => languageOf(k) === language));
+$('language').addEventListener('change', () => loadTemplate(firstOf($('language').value)));
 // Picking a template loads it; the restart button reloads the current one from scratch.
 $('template').addEventListener('change', () => loadTemplate($('template').value));
 $('load').onclick = () => loadTemplate($('template').value);
 
 const requested = new URLSearchParams(location.search).get('template');
-const initial = requested in templates ? requested : 'express' in templates ? 'express' : Object.keys(templates)[0];
-$('template').value = initial;
+const initial = Object.hasOwn(templates, requested) ? requested : firstOf('nodejs');
 await loadTemplate(initial);
 setInterval(() => {
   if (document.visibilityState !== 'visible' || switching) return;

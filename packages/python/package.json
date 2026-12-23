@@ -1,0 +1,49 @@
+{
+  "name": "@openwebcontainer/python",
+  "version": "0.5.0",
+  "description": "Run Python in the browser with OpenWebContainer: CPython 3.14 (Pyodide)",
+  "keywords": [
+    "webcontainer",
+    "browser",
+    "wasm",
+    "sandbox",
+    "python",
+    "pyodide",
+    "pip"
+  ],
+  "homepage": "https://github.com/jamiephan/openwebcontainer/tree/main/packages/python#readme",
+  "bugs": {
+    "url": "https://github.com/jamiephan/openwebcontainer/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jamiephan/openwebcontainer.git",
+    "directory": "packages/python"
+  },
+  "license": "(MIT AND MPL-2.0 AND Python-2.0 AND BSD-3-Clause AND Zlib)",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./dist/*": "./dist/*",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "peerDependencies": {
+    "@openwebcontainer/nodejs": "0.5.0"
+  },
+  "devDependencies": {
+    "pyodide": "314.0.8"
+  }
+}

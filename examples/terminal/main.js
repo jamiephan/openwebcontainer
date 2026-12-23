@@ -1,6 +1,6 @@
 // An interactive shell: spawn `jsh` with `terminal: { cols, rows }` to get a pseudo terminal
 // (line editing, colors, raw mode for the Node REPL, ^C/^Z job control), then wire it to xterm.js.
-import { WebContainer } from 'openwebcontainer';
+import { WebContainer } from '@openwebcontainer/nodejs';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
