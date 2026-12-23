@@ -1,0 +1,51 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>AI chat</title>
+<style>
+  body { font: 16px system-ui; margin: 2rem auto; max-width: 42rem; padding: 0 1rem; color: #222 }
+  code { background: #eee; padding: 2px 6px; border-radius: 4px }
+  #log p { white-space: pre-wrap; margin: .5rem 0; padding: .5rem .75rem; border-radius: 8px }
+  .user { background: #e8f0fe } .assistant { background: #f3f3f3 }
+  form { display: flex; gap: .5rem } input { flex: 1; font: inherit; padding: .4rem }
+</style>
+<h1>LangChain chat</h1>
+<p>Model: <b id="model">%MODEL%</b></p>
+<div id="log"></div>
+<form id="form">
+  <input id="input" placeholder="Say something…" autocomplete="off" autofocus />
+  <button>Send</button>
+</form>
+<script>
+  const messages = [];
+  const log = document.getElementById('log');
+  const input = document.getElementById('input');
+  const bubble = (role, text) => {
+    const p = document.createElement('p');
+    p.className = role;
+    p.textContent = text;
+    log.append(p);
+    return p;
+  };
+  document.getElementById('form').onsubmit = async (e) => {
+    e.preventDefault();
+    const content = input.value.trim();
+    if (!content) return;
+    input.value = '';
+    messages.push({ role: 'user', content });
+    bubble('user', content);
+    const out = bubble('assistant', '');
+    const res = await fetch('api/chat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ messages }),
+    });
+    // Read the streamed response chunk by chunk and append each piece as it arrives.
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      out.textContent += value;
+    }
+    messages.push({ role: 'assistant', content: out.textContent });
+  };
+</script>

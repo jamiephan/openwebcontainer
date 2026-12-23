@@ -1087,7 +1087,13 @@ export function externalFetch(url, init) {
   const p = new URL(proxy.replace(/\/$/, '') + '/proxy', rt.config.origin);
   p.searchParams.set('url', url);
   if (init?.redirect === 'manual') p.searchParams.set('redirect', 'manual');
-  return nativeFetch(p.toString(), { ...init, redirect: 'follow' });
+  // Report the upstream URL like Node does, not the proxy's (`x-owc-final-url` is where the proxy
+  // ended up after following redirects).
+  return nativeFetch(p.toString(), { ...init, redirect: 'follow' }).then((res) => {
+    const final = res.headers.get('x-owc-final-url') || target.href;
+    Object.defineProperties(res, { url: { value: final }, redirected: { value: final !== target.href } });
+    return res;
+  });
 }
 
 export function request(input, options, cb) {

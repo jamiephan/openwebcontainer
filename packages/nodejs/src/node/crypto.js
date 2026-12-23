@@ -4,6 +4,8 @@ import { Buffer } from './buffer.js';
 import { Transform } from './stream.js';
 import { rt } from '../runtime/rt.js';
 import process from '../runtime/process-core.js';
+import { StringDecoder } from 'string_decoder';
+import { expandKey, encryptBlock, decryptBlock, Ghash } from './_aes.js';
 
 const web = globalThis.crypto;
 
@@ -108,7 +110,7 @@ export function getHashes() {
   return HASHES.slice();
 }
 export function getCiphers() {
-  return [];
+  return [...CIPHERS.keys()].sort();
 }
 export function getCurves() {
   return ['prime256v1', 'secp384r1', 'secp521r1'];
@@ -346,8 +348,217 @@ export function createSecretKey(key, encoding) {
   return new KeyObject('secret', Buffer.from(bytes(key, encoding)));
 }
 
-export const createCipheriv = unsupported('createCipheriv');
-export const createDecipheriv = unsupported('createDecipheriv');
+// ---------------------------------------------------------------- AES ciphers (./_aes.js)
+const AES_MODES = ['ecb', 'cbc', 'cfb', 'ofb', 'ctr', 'gcm'];
+const CIPHERS = new Map();
+for (const bits of [128, 192, 256]) {
+  for (const mode of AES_MODES) CIPHERS.set(`aes-${bits}-${mode}`, { bits, mode });
+  CIPHERS.set(`aes${bits}`, { bits, mode: 'cbc' });
+  CIPHERS.set(`id-aes${bits}-gcm`, { bits, mode: 'gcm' });
+}
+const GCM_TAG_LENGTHS = [4, 8, 12, 13, 14, 15, 16];
+const cryptoError = (message, code, Ctor = Error) => Object.assign(new Ctor(message), code ? { code } : {});
+const invalidTagLength = (n) => cryptoError(`Invalid authentication tag length: ${n}`, 'ERR_CRYPTO_INVALID_AUTH_TAG', TypeError);
+const badDecrypt = () => cryptoError('error:1C800064:Provider routines::bad decrypt', 'ERR_OSSL_BAD_DECRYPT');
+const wrongFinalLength = () => cryptoError('error:1C80006B:Provider routines::wrong final block length', 'ERR_OSSL_WRONG_FINAL_BLOCK_LENGTH');
+const unauthenticated = () => new Error('Unsupported state or unable to authenticate data');
+
+class CipherBase extends Transform {
+  constructor(decrypt, algorithm, key, iv, options) {
+    super(options);
+    const info = CIPHERS.get(String(algorithm).toLowerCase());
+    if (!info) throw cryptoError('Unknown cipher', 'ERR_CRYPTO_UNKNOWN_CIPHER');
+    key = bytes(key);
+    if (key.length !== info.bits / 8) throw cryptoError('Invalid key length', 'ERR_CRYPTO_INVALID_KEYLEN', RangeError);
+    iv = iv == null ? null : bytes(iv);
+    const ivOk = info.mode === 'ecb' ? !iv || iv.length === 0 : info.mode === 'gcm' ? iv?.length > 0 : iv?.length === 16;
+    if (!ivOk) throw cryptoError('Invalid initialization vector', 'ERR_CRYPTO_INVALID_IV', TypeError);
+    this._decrypt = decrypt;
+    this._mode = info.mode;
+    this._key = expandKey(key);
+    this._padding = true;
+    this._done = false;
+    this._pending = new Uint8Array(0); // ecb/cbc: bytes short of a block
+    this._ks = new Uint8Array(16); // stream modes: keystream block, used up to _ksPos
+    this._ksPos = 16;
+    this._decoder = null;
+    if (info.mode !== 'ecb') this._iv = Uint8Array.from(iv); // cbc/cfb: previous ciphertext; ofb: keystream; ctr/gcm: counter
+    if (info.mode === 'gcm') {
+      const tagLength = options?.authTagLength;
+      if (tagLength !== undefined && !GCM_TAG_LENGTHS.includes(tagLength)) throw invalidTagLength(tagLength);
+      this._tagLength = tagLength;
+      const h = new Uint8Array(16);
+      encryptBlock(this._key, h, 0, h, 0);
+      if (iv.length === 12) {
+        this._iv = new Uint8Array(16);
+        this._iv.set(iv);
+        this._iv[15] = 1;
+      } else {
+        const g = new Ghash(h);
+        g.update(iv);
+        this._iv = g.finish(0, iv.length);
+      }
+      this._j0 = this._iv.slice();
+      this._incr32();
+      this._ghash = new Ghash(h);
+      this._aadLength = 0;
+      this._length = 0;
+      this._tag = null;
+    }
+  }
+  _incr32() {
+    for (let i = 15; i >= 12 && ++this._iv[i] === 256; i--) this._iv[i] = 0;
+  }
+  _blocks(data, n) {
+    const res = new Uint8Array(n);
+    const block = new Uint8Array(16);
+    for (let off = 0; off < n; off += 16) {
+      if (this._mode === 'ecb') {
+        (this._decrypt ? decryptBlock : encryptBlock)(this._key, data, off, res, off);
+      } else if (this._decrypt) {
+        decryptBlock(this._key, data, off, block, 0);
+        for (let i = 0; i < 16; i++) res[off + i] = block[i] ^ this._iv[i];
+        this._iv = data.slice(off, off + 16);
+      } else {
+        for (let i = 0; i < 16; i++) block[i] = data[off + i] ^ this._iv[i];
+        encryptBlock(this._key, block, 0, res, off);
+        this._iv = res.slice(off, off + 16);
+      }
+    }
+    return res;
+  }
+  _stream(data) {
+    const res = new Uint8Array(data.length);
+    const mode = this._mode;
+    if (mode === 'gcm' && this._decrypt) this._ghash.update(data);
+    for (let i = 0; i < data.length; i++) {
+      if (this._ksPos === 16) {
+        this._ksPos = 0;
+        if (mode === 'ofb') {
+          encryptBlock(this._key, this._iv, 0, this._iv, 0);
+          this._ks.set(this._iv);
+        } else {
+          encryptBlock(this._key, this._iv, 0, this._ks, 0);
+          if (mode === 'gcm') this._incr32();
+          else if (mode === 'ctr') for (let j = 15; j >= 0 && ++this._iv[j] === 256; j--) this._iv[j] = 0;
+        }
+      }
+      res[i] = data[i] ^ this._ks[this._ksPos];
+      // cfb feeds the ciphertext back in as the next block to encrypt
+      if (mode === 'cfb') this._iv[this._ksPos] = this._decrypt ? data[i] : res[i];
+      this._ksPos++;
+    }
+    if (mode === 'gcm') {
+      if (!this._decrypt) this._ghash.update(res);
+      this._length += data.length;
+    }
+    return res;
+  }
+  _process(data) {
+    if (this._mode !== 'ecb' && this._mode !== 'cbc') return this._stream(data);
+    const all = new Uint8Array(this._pending.length + data.length);
+    all.set(this._pending);
+    all.set(data, this._pending.length);
+    let n = all.length - (all.length % 16);
+    // with padding, the last block may be the padding: decrypt it in final()
+    if (this._decrypt && this._padding && n === all.length && n > 0) n -= 16;
+    this._pending = all.slice(n);
+    return this._blocks(all, n);
+  }
+  _out(buf, encoding) {
+    buf = Buffer.from(buf.buffer, buf.byteOffset, buf.length);
+    if (!encoding || encoding === 'buffer') return buf;
+    this._decoder ??= new StringDecoder(encoding);
+    return this._decoder.write(buf);
+  }
+  update(data, inputEncoding, outputEncoding) {
+    if (this._done) throw new Error('Trying to add data in unsupported state');
+    return this._out(this._process(bytes(data, inputEncoding)), outputEncoding);
+  }
+  final(outputEncoding) {
+    if (this._done) throw cryptoError('Invalid state', 'ERR_CRYPTO_INVALID_STATE');
+    this._done = true;
+    let res = new Uint8Array(0);
+    const pending = this._pending;
+    if (this._mode === 'gcm') {
+      const tag = this._ghash.finish(this._aadLength, this._length);
+      encryptBlock(this._key, this._j0, 0, this._j0, 0);
+      for (let i = 0; i < 16; i++) tag[i] ^= this._j0[i];
+      if (this._decrypt) {
+        if (!this._tag || !timingSafeEqual(this._tag, tag.subarray(0, this._tag.length))) throw unauthenticated();
+      } else this._tag = Buffer.from(tag.subarray(0, this._tagLength ?? 16));
+    } else if (this._mode === 'ecb' || this._mode === 'cbc') {
+      if (!this._padding) {
+        if (pending.length) throw wrongFinalLength();
+      } else if (this._decrypt) {
+        if (pending.length !== 16) throw wrongFinalLength();
+        const block = this._blocks(pending, 16);
+        const pad = block[15];
+        if (pad < 1 || pad > 16 || block.subarray(16 - pad).some((b) => b !== pad)) throw badDecrypt();
+        res = block.subarray(0, 16 - pad);
+      } else {
+        const pad = 16 - pending.length;
+        const block = new Uint8Array(16).fill(pad);
+        block.set(pending);
+        res = this._blocks(block, 16);
+      }
+    }
+    const out = this._out(res, outputEncoding);
+    return typeof out === 'string' ? out + this._decoder.end() : out;
+  }
+  setAutoPadding(autoPadding = true) {
+    if (this._done) throw cryptoError('Invalid state for operation setAutoPadding', 'ERR_CRYPTO_INVALID_STATE');
+    this._padding = !!autoPadding;
+    return this;
+  }
+  setAAD(buffer) {
+    if (this._mode !== 'gcm' || this._done || this._length) throw cryptoError('Invalid state for operation setAAD', 'ERR_CRYPTO_INVALID_STATE');
+    buffer = bytes(buffer);
+    this._ghash.update(buffer);
+    this._ghash.pad();
+    this._aadLength += buffer.length;
+    return this;
+  }
+  _transform(chunk, enc, cb) {
+    this.push(this.update(chunk, enc));
+    cb();
+  }
+  _flush(cb) {
+    try {
+      this.push(this.final());
+    } catch (e) {
+      return cb(e);
+    }
+    cb();
+  }
+}
+export class Cipheriv extends CipherBase {
+  constructor(algorithm, key, iv, options) {
+    super(false, algorithm, key, iv, options);
+  }
+  getAuthTag() {
+    if (this._mode !== 'gcm' || !this._done) throw cryptoError('Invalid state for operation getAuthTag', 'ERR_CRYPTO_INVALID_STATE');
+    return this._tag;
+  }
+}
+export class Decipheriv extends CipherBase {
+  constructor(algorithm, key, iv, options) {
+    super(true, algorithm, key, iv, options);
+  }
+  setAuthTag(tag) {
+    if (this._mode !== 'gcm' || this._done || this._tag) throw cryptoError('Invalid state for operation setAuthTag', 'ERR_CRYPTO_INVALID_STATE');
+    tag = bytes(tag);
+    if (!GCM_TAG_LENGTHS.includes(tag.length) || (this._tagLength !== undefined && tag.length !== this._tagLength)) throw invalidTagLength(tag.length);
+    this._tag = Uint8Array.from(tag);
+    return this;
+  }
+}
+export function createCipheriv(algorithm, key, iv, options) {
+  return new Cipheriv(algorithm, key, iv, options);
+}
+export function createDecipheriv(algorithm, key, iv, options) {
+  return new Decipheriv(algorithm, key, iv, options);
+}
 export const createSign = unsupported('createSign');
 export const createVerify = unsupported('createVerify');
 export const sign = unsupported('sign');
@@ -383,7 +594,7 @@ export function secureHeapUsed() {
 const crypto = {
   Hash, Hmac, KeyObject, createHash, createHmac, hash, getHashes, getCiphers, getCurves, randomBytes,
   randomFill, randomFillSync, randomUUID, randomUUIDv7, checkPrime, checkPrimeSync, generatePrime, generatePrimeSync, randomInt, getRandomValues, timingSafeEqual, pbkdf2, pbkdf2Sync, hkdf, hkdfSync,
-  createSecretKey, createCipheriv, createDecipheriv, createSign, createVerify, sign, verify, generateKeyPair, generateKeyPairSync,
+  createSecretKey, Cipheriv, Decipheriv, createCipheriv, createDecipheriv, createSign, createVerify, sign, verify, generateKeyPair, generateKeyPairSync,
   createPrivateKey, createPublicKey, publicEncrypt, privateDecrypt, createECDH, createDiffieHellman, scrypt, scryptSync, X509Certificate,
   webcrypto, subtle, constants, getFips, setFips, secureHeapUsed,
 };

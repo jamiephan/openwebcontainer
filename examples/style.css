@@ -1,15 +1,59 @@
 /* Shared look for the small examples (examples/<name>/index.html). Nothing here is required by
    OpenWebContainer. */
-:root { color-scheme: light dark; font: 15px/1.5 system-ui, sans-serif; }
+:root { color-scheme: light dark; font: 15px/1.5 system-ui, sans-serif; --line: #8884; --panel: #0b0e12; --panel-fg: #d6dde6; }
 body { margin: 0 auto; max-width: 960px; padding: 1.5rem; }
 h1 { font-size: 1.5rem; margin: 0 0 .25rem; }
 h1 + p { margin-top: 0; color: GrayText; }
 a { color: #3e7bfa; }
-code, pre, #log { font-family: ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace; font-size: 13px; }
-#log { background: #0b0e12; color: #d6dde6; padding: 1rem; border-radius: 8px; min-height: 8rem; max-height: 60vh; overflow: auto; white-space: pre-wrap; }
+code, pre, #log, textarea { font-family: ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace; font-size: 13px; }
+#log { background: var(--panel); color: var(--panel-fg); padding: 1rem; border-radius: 8px; min-height: 8rem; max-height: 60vh; overflow: auto; white-space: pre-wrap; }
 #log .step { color: #6cb6ff; }
 #log .ok { color: #7ee787; }
 #log .err { color: #ff7b72; }
-iframe { width: 100%; height: 320px; border: 1px solid #8884; border-radius: 8px; background: #fff; }
+iframe { width: 100%; height: 320px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 button { font: inherit; padding: .3em 1em; border-radius: 6px; border: 1px solid #8886; cursor: pointer; }
+textarea { width: 100%; box-sizing: border-box; padding: .6rem; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--panel-fg); resize: vertical; }
+input[type='text'] { font: inherit; padding: .3em .6em; border-radius: 6px; border: 1px solid #8886; }
 .row { display: flex; gap: .5rem; align-items: center; margin: .75rem 0; flex-wrap: wrap; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: .25rem .5rem; border-bottom: 1px solid var(--line); }
+
+/* Index page: one card per example. */
+.cards { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .75rem; }
+.cards a { display: block; height: 100%; box-sizing: border-box; padding: .75rem 1rem; border: 1px solid var(--line); border-radius: 8px; text-decoration: none; color: inherit; }
+.cards a:hover { border-color: #3e7bfa; }
+.cards b { display: block; color: #3e7bfa; }
+.cards span { color: GrayText; font-size: .9rem; }
+
+/* Example pages: the demo next to its source (code-view.js). */
+body:has(> .ex) { max-width: 1600px; }
+.ex { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+.ex-demo { min-width: 0; }
+#code { position: sticky; top: 1rem; display: grid; grid-template-rows: auto 1fr; grid-template-columns: 1fr auto; max-height: calc(100vh - 2rem); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); color: var(--panel-fg); }
+.code-bar { display: flex; overflow-x: auto; }
+.code-bar button, .view-tabs button { border: 0; border-radius: 0; background: none; color: inherit; padding: .45rem .9rem; border-bottom: 2px solid transparent; opacity: .7; }
+.code-bar button[aria-selected='true'], .view-tabs button[aria-selected='true'] { opacity: 1; border-bottom-color: #3e7bfa; }
+.code-actions { display: flex; gap: .5rem; align-items: center; padding: 0 .6rem; font-size: .85rem; }
+.code-actions button { padding: .1rem .6rem; background: none; color: inherit; font-size: .85rem; }
+.code-actions a { color: #6cb6ff; }
+.code-body { grid-column: 1 / -1; display: flex; margin: 0; padding: .75rem 0; overflow: auto; border-top: 1px solid #fff2; line-height: 1.55; tab-size: 2; }
+.code-gutter { flex: none; padding: 0 .75rem 0 1rem; text-align: right; color: #6e7681; user-select: none; }
+.code-body code { flex: 1; padding-right: 1rem; }
+.tk-comment { color: #8b949e; font-style: italic; }
+.tk-string { color: #a5d6ff; }
+.tk-number { color: #79c0ff; }
+.tk-keyword { color: #ff7b72; }
+.tk-fn { color: #d2a8ff; }
+.tk-tag { color: #7ee787; }
+.tk-attr { color: #79c0ff; }
+.view-tabs { display: none; }
+
+@media (max-width: 1100px) {
+  .ex { grid-template-columns: minmax(0, 1fr); }
+  #code { position: static; max-height: none; }
+  .view-tabs { display: flex; border-bottom: 1px solid var(--line); margin-bottom: 1rem; }
+  body[data-view='demo'] #code { display: none; }
+  /* keep the demo running (and laid out) while its source is shown */
+  body[data-view='code'] .ex-demo { position: absolute; left: -10000px; width: 900px; }
+}

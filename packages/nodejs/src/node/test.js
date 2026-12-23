@@ -6,13 +6,26 @@ import util from './util.js';
 const root = { name: '<root>', tests: [], before: [], after: [], beforeEach: [], afterEach: [], parent: null };
 let current = root;
 let scheduled = false;
+let held = 0; // > 0 while `node --test` is still loading test files (see hold())
 const stats = { pass: 0, fail: 0, skip: 0, todo: 0 };
 const start = performance.now();
 
 function schedule() {
   if (scheduled) return;
   scheduled = true;
-  setTimeout(run, 0);
+  if (!held) setTimeout(run, 0);
+}
+
+/**
+ * `node --test` loads every test file before the report starts (the runtime runs them in one
+ * process, like `--test-isolation=none`): hold() defers the run, and the returned function lets it
+ * start once all files are loaded.
+ */
+function hold() {
+  held++;
+  return () => {
+    if (--held === 0 && scheduled) setTimeout(run, 0);
+  };
 }
 
 function add(kind, name, opts, fn) {
@@ -233,5 +246,6 @@ test.afterEach = afterEach;
 test.mock = mock;
 test.getTestContext = getTestContext;
 test.run = run_;
+Object.defineProperty(test, '_owcHold', { value: hold });
 export { run_ as run };
 export default test;

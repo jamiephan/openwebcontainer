@@ -20,7 +20,9 @@ env:
   CARGO_INCREMENTAL: 0
   RUST_BACKTRACE: 1
   DEMO_WORKER: openwebcontainer-demo
-  DEMO_URL: https://openwebcontainer-demo.jamiephan.workers.dev
+  DEMO_URL: https://owc-demo.jamiephan.net
+  # workers.dev URL of the demo worker: PR previews are served at pr-<n>-<this host>
+  DEMO_WORKERS_URL: https://openwebcontainer-demo.jamiephan.workers.dev
 
 jobs:
   lint:
@@ -129,7 +131,7 @@ jobs:
             --message "PR #${{ github.event.pull_request.number }} @ ${SHA::7}" 2>&1 | tee /tmp/preview.log
           ALIAS_URL=$(grep -oE "https://$ALIAS-[a-z0-9.-]+\.workers\.dev" /tmp/preview.log | head -1 || true)
           VERSION_URL=$(grep -oE 'https://[a-z0-9]{8}-[a-z0-9.-]+\.workers\.dev' /tmp/preview.log | head -1 || true)
-          [ -n "$ALIAS_URL" ] || ALIAS_URL="https://$ALIAS-${DEMO_URL#https://}"
+          [ -n "$ALIAS_URL" ] || ALIAS_URL="https://$ALIAS-${DEMO_WORKERS_URL#https://}"
           echo "url=$ALIAS_URL" >> "$GITHUB_OUTPUT"
           echo "version_url=$VERSION_URL" >> "$GITHUB_OUTPUT"
           for i in $(seq 1 12); do curl -fsS "$ALIAS_URL/__owc/health" > /dev/null && break; sleep 5; done

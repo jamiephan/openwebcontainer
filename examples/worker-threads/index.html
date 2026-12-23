@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Worker threads — OpenWebContainer</title>
+    <link rel="stylesheet" href="../style.css" />
+    <style>
+      .bar { display: grid; grid-template-columns: 6rem 1fr 5rem; align-items: center; gap: .5rem; margin: .35rem 0; }
+      .bar i { display: block; height: 1.1rem; background: #3e7bfa; border-radius: 4px; }
+      .bar b { font-weight: 500; text-align: right; }
+    </style>
+  </head>
+  <body>
+    <h1>Worker threads</h1>
+    <p>Split CPU-heavy work across <code>worker_threads</code>. Each worker is a real Web Worker, so more threads finish sooner.</p>
+    <main class="ex">
+      <section class="ex-demo">
+        <div id="chart"></div>
+        <pre id="log"></pre>
+      </section>
+      <aside id="code" aria-label="Source code"></aside>
+    </main>
+    <script type="module" src="../code-view.js"></script>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>

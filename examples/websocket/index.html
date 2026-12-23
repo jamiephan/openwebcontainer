@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>WebSocket chat — OpenWebContainer</title>
+    <link rel="stylesheet" href="../style.css" />
+  </head>
+  <body>
+    <h1>WebSocket chat</h1>
+    <p>A <code>ws</code> server in the container and two browser clients. Type in either chat: the server broadcasts to both.</p>
+    <main class="ex">
+      <section class="ex-demo">
+        <div class="grid">
+          <iframe id="alice" title="chat client 1"></iframe>
+          <iframe id="bob" title="chat client 2"></iframe>
+        </div>
+        <pre id="log"></pre>
+      </section>
+      <aside id="code" aria-label="Source code"></aside>
+    </main>
+    <script type="module" src="../code-view.js"></script>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>

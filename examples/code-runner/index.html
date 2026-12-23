@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Code playground — OpenWebContainer</title>
+    <link rel="stylesheet" href="../style.css" />
+  </head>
+  <body>
+    <h1>Code playground</h1>
+    <p>Edit the program and run it with <code>node</code> (Ctrl+Enter). Answer its prompts in the stdin box, or stop it while it runs.</p>
+    <main class="ex">
+      <section class="ex-demo">
+        <textarea id="editor" rows="16" spellcheck="false">import { createInterface } from 'node:readline/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
+import os from 'node:os';
+
+console.log(`Node ${process.version} on ${os.platform()}/${os.arch()}`);
+console.log('primes:', [...Array(30).keys()].filter((n) => n > 1 && [...Array(n).keys()].slice(2).every((d) => n % d)));
+
+// Interactive programs read process.stdin. Try: change `false` to `true`, run, and type a name below.
+if (false) {
+  const rl = createInterface({ input: process.stdin });
+  const name = await rl.question('What is your name? ');
+  console.log(`Hello, ${name}!`);
+  rl.close();
+}
+
+for (let i = 3; i > 0; i--) {
+  console.log(`${i}…`);
+  await sleep(300);
+}
+console.log('done');</textarea>
+        <div class="row">
+          <button id="run" disabled>Run</button>
+          <button id="stop" disabled>Stop</button>
+          <form id="input" class="row" style="margin: 0; flex: 1">
+            <input id="line" type="text" placeholder="stdin: type a line and press Enter" style="flex: 1" />
+            <button id="send" disabled>Send</button>
+          </form>
+        </div>
+        <pre id="log"></pre>
+      </section>
+      <aside id="code" aria-label="Source code"></aside>
+    </main>
+    <script type="module" src="../code-view.js"></script>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>

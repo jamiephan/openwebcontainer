@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Testing with node:test — OpenWebContainer</title>
+    <link rel="stylesheet" href="../style.css" />
+    <style>
+      .badge { padding: .1rem .6rem; border-radius: 99px; font-size: .9rem; border: 1px solid #8886; }
+      .badge.pass { color: #2da44e; border-color: #2da44e; }
+      .badge.fail { color: #e5534b; border-color: #e5534b; }
+    </style>
+  </head>
+  <body>
+    <h1>Testing with node:test</h1>
+    <p>Run a test suite with Node's built-in test runner and show the results. Then break the code under test and run it again.</p>
+    <main class="ex">
+      <section class="ex-demo">
+        <div class="row">
+          <button id="rerun" disabled>Run the tests</button>
+          <button id="break" disabled>Break the code</button>
+          <span id="summary" class="row" style="margin: 0"></span>
+        </div>
+        <pre id="log"></pre>
+      </section>
+      <aside id="code" aria-label="Source code"></aside>
+    </main>
+    <script type="module" src="../code-view.js"></script>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>

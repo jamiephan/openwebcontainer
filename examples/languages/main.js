@@ -12,26 +12,10 @@ try {
   // Booting installs the commands but downloads nothing yet.
   const wc = await WebContainer.boot({ languages: [python(), ruby(), php(), java()] });
 
-  await wc.mount({
-    'data.json': { file: { contents: '{"numbers": [3, 1, 2]}' } },
-    'sort.py': { file: { contents: "import json\nprint('python', sorted(json.load(open('data.json'))['numbers']))\n" } },
-    'sort.rb': { file: { contents: "require 'json'\nputs \"ruby #{JSON.parse(File.read('data.json'))['numbers'].sort}\"\n" } },
-    'sort.php': { file: { contents: "<?php\n$n = json_decode(file_get_contents('data.json'))->numbers;\nsort($n);\necho 'php ', json_encode($n), PHP_EOL;\n" } },
-    'Sort.java': {
-      file: {
-        contents: `import java.util.Arrays;
-
-public class Sort {
-    public static void main(String[] args) {
-        int[] n = Arrays.stream(args).mapToInt(Integer::parseInt).toArray();
-        Arrays.sort(n);
-        System.out.println("java " + Arrays.toString(n));
-    }
-}
-`,
-      },
-    },
-  });
+  // The programs are files next to this one.
+  const names = ['data.json', 'sort.py', 'sort.rb', 'sort.php', 'Sort.java'];
+  const files = await Promise.all(names.map(async (name) => [name, { file: { contents: await (await fetch(name)).text() } }]));
+  await wc.mount(Object.fromEntries(files));
 
   let ok = true;
   const run = async (command) => {
