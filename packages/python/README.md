@@ -35,10 +35,10 @@ This adds the commands `python`, `python3`, `pip` and `pip3`. Nothing is downloa
 - Packages in pure Python, and compiled ones that have a WebAssembly wheel on PyPI or in the Pyodide
   distribution: NumPy, pandas, Pydantic and many more.
 - `socket`, `select`, `selectors`, `asyncio`, `socketserver`, `http.server` and what is built on them, such as
-  Flask (with its reloader and debugger) and FastAPI on uvicorn. Servers get a preview URL.
+  Django and Flask (with their reloaders), FastAPI on uvicorn, and Streamlit. Servers get a preview URL.
 - `urllib.request`, `http.client`, `requests` and `httpx`, to servers in the container and to the web.
 - `subprocess`, `os.system()` and `asyncio` subprocesses, with any command of the container.
-- `sqlite3`, `ctypes`, `lzma`, `bz2`, `zlib`, `compression.zstd`, `unittest`, `json.tool`.
+- `sqlite3`, `ctypes`, `lzma`, `bz2`, `zlib`, `compression.zstd`, `zoneinfo`, `unittest`, `json.tool`.
 
 ## Limits
 
@@ -53,6 +53,7 @@ This adds the commands `python`, `python3`, `pip` and `pip3`. Nothing is downloa
   HTTP and HTTPS work, so there are no connections to databases on the web.
 - TLS is the browser's: `ssl` contexts are accepted, but certificates and `verify=False` have no effect.
   Servers can't use TLS.
+- Previews are shown in a frame, which Django forbids unless `X_FRAME_OPTIONS = 'SAMEORIGIN'` is set.
 - No UDP and no Unix sockets.
 - Ctrl+C ends the program; there is no `KeyboardInterrupt`. Handlers of `signal.signal()` are not called for
   signals from other processes.
@@ -67,6 +68,7 @@ This package's own code is MIT. `dist/` also contains, with their licence texts 
 - [Pyodide](https://github.com/pyodide/pyodide) 314.0.8 (MPL-2.0)
 - [CPython](https://github.com/python/cpython) 3.14.2 (PSF licence) and the software it includes
 - [pip](https://github.com/pypa/pip) 26.3.1 (MIT); `pip.zip` has the licences of the libraries in it
+- [tzdata](https://github.com/python/tzdata) 2026.6 (Apache-2.0), the time zones
 - Libraries linked into `pyodide.asm.wasm`: Emscripten and compiler-rt, libc++ (MIT, Apache-2.0 with LLVM
   exception), musl (MIT), libffi (MIT), Zstandard (BSD-3-Clause), bzip2, zlib, liblzma and SQLite (public domain)
 

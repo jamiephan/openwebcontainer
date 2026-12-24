@@ -93,7 +93,12 @@ export default async function build({ pkg, dist, root, common, dev }) {
     const wasm = source.match(/[0-9a-f]{40}\.wasm/)[0];
     // Emscripten's glue as a CommonJS asset. Not minified or renamed: Asyncify goes by function
     // names. Its fetch() (libraries, and PHP's http:// wrapper) is the launcher's.
-    const { code } = await esbuild.transform(source, {
+    // vrzno's http:// stream copies through a view that can be out of date (after the heap has grown,
+    // large downloads in Composer then crash), and with an address that may read as negative.
+    const read = 'Module.HEAPU8.set(target.buffer.slice(fpos,fpos+count),dest)';
+    if (!source.includes(read)) throw new Error(`php${PHP}-${variant}.mjs no longer has the code to patch`);
+    const patched = source.replace(read, 'new Uint8Array(wasmMemory.buffer).set(target.buffer.subarray(fpos,fpos+count),dest>>>0)');
+    const { code } = await esbuild.transform(patched, {
       format: 'cjs',
       target: 'es2022',
       sourcemap: dev ? 'inline' : false,

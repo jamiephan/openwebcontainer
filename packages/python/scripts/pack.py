@@ -7,12 +7,12 @@ import os
 import zipfile
 
 
-def pack(source, target, prefix, edits=None, skip=()):
-    files = {}
+def read(source):
     with zipfile.ZipFile(source) as z:
-        for info in z.infolist():
-            if not info.is_dir() and not info.filename.startswith(skip):
-                files[info.filename] = z.read(info)
+        return {info.filename: z.read(info) for info in z.infolist() if not info.is_dir()}
+
+
+def pack(files, target, prefix, edits=None):
     for name, text in (edits or {}).items():
         files[name] = text.encode()
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
@@ -37,5 +37,7 @@ def pack(source, target, prefix, edits=None, skip=()):
 os.makedirs("/tmp/out", exist_ok=True)
 with open("/tmp/edits.json") as f:
     edits = json.load(f)
-pack("/tmp/stdlib.zip", "/tmp/out/stdlib.zip", "/usr/local/lib/python314.zip", edits)
-pack("/tmp/pip.whl", "/tmp/out/pip.zip", "/usr/local/lib/pip.zip")
+stdlib = read("/tmp/stdlib.zip")
+stdlib |= {f"_owc_{name}": data for name, data in read("/tmp/tzdata.whl").items() if name.startswith("tzdata/")}
+pack(stdlib, "/tmp/out/stdlib.zip", "/usr/local/lib/python314.zip", edits)
+pack(read("/tmp/pip.whl"), "/tmp/out/pip.zip", "/usr/local/lib/pip.zip")

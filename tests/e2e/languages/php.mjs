@@ -190,4 +190,56 @@ echo file_get_contents($url, false, stream_context_create(['http' => ['header' =
       });
     },
   },
+  {
+    // Talks to Packagist and GitHub, through the proxy.
+    name: 'php: the Laravel template installs, and its CSRF-protected forms add and delete notes',
+    timeout: 150000,
+    async fn(page) {
+      await mount(page, { 'tpl-laravel': { directory: template('laravel') } }, '');
+      const t = Date.now();
+      check(await sh(page, 'cd tpl-laravel && composer install --no-interaction'), 0, 'Application key set', 'create_notes_table');
+      console.log(`  composer install ${Date.now() - t}ms`);
+      await withServer(page, 'cd tpl-laravel && php artisan serve', 8000, async (url) => {
+        const [added, deleted] = await page.evaluate(async (u) => {
+          const send = async (path, fields) => (await fetch(new URL(path, u), { method: 'POST', body: new URLSearchParams(fields) })).text();
+          const _token = (await (await fetch(u)).text()).match(/name="_token" value="([^"]+)"/)[1];
+          const added = await send('notes', { _token, body: 'from the test' });
+          const note = added.match(/action="(notes\/\d+)"/)[1];
+          return [added, await send(note, { _token, _method: 'DELETE' })];
+        }, url);
+        includes(added, 'Note added.', 'from the test');
+        includes(deleted, 'Note deleted.', 'No notes yet.');
+      });
+    },
+  },
+  {
+    name: 'php: the Symfony template keeps a list in the session',
+    timeout: 120000,
+    async fn(page) {
+      await mount(page, { 'tpl-symfony': { directory: template('symfony') } }, '');
+      check(await sh(page, 'cd tpl-symfony && composer install --no-interaction'), 0, 'cache:clear [OK]');
+      await withServer(page, 'cd tpl-symfony && php -S 0.0.0.0:8000 -t public', 8000, async (url) => {
+        const post = (path, body) => get(page, url + path, { method: 'POST', body, headers: { 'content-type': 'application/x-www-form-urlencoded' } });
+        includes((await post('add', 'title=from+the+test')).text, 'Added &quot;from the test&quot;.');
+        includes((await post('remove/0', '')).text, 'Nothing to do yet.');
+      });
+    },
+  },
+  {
+    // Also a large download (the WordPress archive is 27 MB) and a login that depends on cookies.
+    name: 'php: the WordPress template installs on SQLite and logs in',
+    timeout: 150000,
+    async fn(page) {
+      await mount(page, { 'tpl-wp': { directory: template('wordpress') } }, '');
+      check(await sh(page, 'cd tpl-wp && composer install --no-interaction'), 0, 'Installed.');
+      await withServer(page, 'cd tpl-wp && php -S 0.0.0.0:8000 -t wordpress', 8000, async (url) => {
+        includes((await get(page, url)).text, 'Hello world!');
+        // the test cookie WordPress insists on comes with the login form
+        await get(page, `${url}wp-login.php`);
+        const body = 'log=admin&pwd=password&wp-submit=Log+In&testcookie=1';
+        const admin = await get(page, `${url}wp-login.php`, { method: 'POST', body, headers: { 'content-type': 'application/x-www-form-urlencoded' } });
+        includes(admin.text, 'Dashboard', 'Howdy');
+      });
+    },
+  },
 ];

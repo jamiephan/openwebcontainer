@@ -6,6 +6,12 @@ const fs = require('fs');
 // Node error codes → Emscripten (WASI) errno.
 const ERRNO = { EAGAIN: 6, EACCES: 2, EBADF: 8, EBUSY: 10, EEXIST: 20, EFBIG: 22, EINVAL: 28, EIO: 29, EISDIR: 31, ELOOP: 32, EMFILE: 33, ENAMETOOLONG: 37, ENOENT: 44, ENOSPC: 51, ENOSYS: 52, ENOTDIR: 54, ENOTEMPTY: 55, EPERM: 63, EPIPE: 64, EROFS: 69, EXDEV: 75 };
 
+// Every syscall is a round trip to the kernel, and PHP stats each component of every path. Directory
+// nodes are therefore trusted for a moment; `invalidate()` ends that when something else has run.
+const DIRECTORY_TTL = 500;
+let epoch = 0;
+export const invalidate = () => void epoch++;
+
 export function mountContainer(FS, cwd) {
   const wrap = (fn) => {
     try {
@@ -27,13 +33,31 @@ export function mountContainer(FS, cwd) {
     node.stream_ops = streamOps;
     return node;
   };
+  const remember = (node, st) => {
+    node.stat = st;
+    node.at = Date.now();
+    node.epoch = epoch;
+    return node;
+  };
+  const current = (node) => node.epoch === epoch && Date.now() - node.at < DIRECTORY_TTL;
   const statOf = (st) => ({
     dev: st.dev ?? 1, ino: st.ino ?? 1, mode: st.mode, nlink: st.nlink ?? 1, uid: 0, gid: 0, rdev: 0, size: st.size,
     atime: st.atime, mtime: st.mtime, ctime: st.ctime, blksize: 4096, blocks: Math.ceil(st.size / 512),
   });
 
   const nodeOps = {
-    getattr: (node) => wrap(() => statOf(fs.lstatSync(pathOf(node)))),
+    getattr: (node) =>
+      wrap(() => {
+        // A file's attributes are only reused by the stat that directly follows its lookup.
+        const { stat } = node;
+        if (stat && current(node)) {
+          if (!FS.isDir(stat.mode)) node.stat = null;
+          return statOf(stat);
+        }
+        const st = fs.lstatSync(pathOf(node));
+        if (FS.isDir(st.mode)) remember(node, st);
+        return statOf(st);
+      }),
     setattr: (node, attr) =>
       wrap(() => {
         const p = pathOf(node);
@@ -43,8 +67,13 @@ export function mountContainer(FS, cwd) {
           fs.utimesSync(p, new Date(attr.atime ?? st.atime), new Date(attr.mtime ?? st.mtime));
         }
         if (attr.size !== undefined) fs.truncateSync(p, attr.size);
+        node.stat = null;
       }),
-    lookup: (parent, name) => wrap(() => createNode(parent, name, fs.lstatSync(child(parent, name)).mode)),
+    lookup: (parent, name) =>
+      wrap(() => {
+        const st = fs.lstatSync(child(parent, name));
+        return remember(createNode(parent, name, st.mode), st);
+      }),
     mknod: (parent, name, mode) =>
       wrap(() => {
         const p = child(parent, name);
@@ -76,7 +105,11 @@ export function mountContainer(FS, cwd) {
     dup: (stream) => void (stream.nfd !== undefined && stream.shared.refcount++),
     close: (stream) => wrap(() => void (stream.nfd !== undefined && --stream.shared.refcount === 0 && fs.closeSync(stream.nfd))),
     read: (stream, buffer, offset, length, position) => wrap(() => fs.readSync(stream.nfd, view(buffer, offset, length), 0, length, position)),
-    write: (stream, buffer, offset, length, position) => wrap(() => fs.writeSync(stream.nfd, view(buffer, offset, length), 0, length, position)),
+    write: (stream, buffer, offset, length, position) =>
+      wrap(() => {
+        stream.node.stat = null;
+        return fs.writeSync(stream.nfd, view(buffer, offset, length), 0, length, position);
+      }),
     llseek: (stream, offset, whence) => {
       let position = offset;
       if (whence === 1) position += stream.position;
@@ -91,8 +124,17 @@ export function mountContainer(FS, cwd) {
   FS.rmdir('/home/web_user');
   FS.rmdir('/home');
   Object.assign(FS.root, { node_ops: nodeOps, stream_ops: streamOps });
-  // Other processes change the files at any time, so nodes below the container are never cached.
+  // Only directory nodes are cached; a file is looked up again each time.
   const add = FS.hashAddNode;
-  FS.hashAddNode = (node) => void (node.parent.node_ops !== nodeOps && add.call(FS, node));
+  FS.hashAddNode = (node) => void ((node.parent.node_ops !== nodeOps || FS.isDir(node.mode)) && add.call(FS, node));
+  const lookupNode = FS.lookupNode;
+  FS.lookupNode = (parent, name) => {
+    const node = lookupNode.call(FS, parent, name);
+    // An outdated directory may be gone by now, so it is looked up afresh. (Freshly looked up
+    // nodes are current, and the private directories are never outdated.)
+    if (node.epoch === undefined || current(node) || FS.isMountpoint(node)) return node;
+    FS.hashRemoveNode(node);
+    return lookupNode.call(FS, parent, name);
+  };
   FS.chdir(cwd);
 }

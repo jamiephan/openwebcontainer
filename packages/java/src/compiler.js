@@ -42,6 +42,24 @@ export function readClassPath(entries) {
   return classes;
 }
 
+/** A function that finds files by name on a class path, for getResourceAsStream(). */
+export function resourceFinder(classPath) {
+  const jars = new Map();
+  const entries = classPath.split(':').flatMap(expandWildcard);
+  return (name) => {
+    for (const entry of entries) {
+      if (!/\.(jar|zip)$/i.test(entry)) {
+        if (isFile(path.join(entry, name))) return fs.readFileSync(path.join(entry, name));
+      } else if (isFile(entry)) {
+        if (!jars.has(entry)) jars.set(entry, fs.readFileSync(entry));
+        const data = readZip(jars.get(entry), (n) => n === name).get(name);
+        if (data) return data;
+      }
+    }
+    return null;
+  };
+}
+
 /** `lib/*` on a class path means every jar in lib. */
 function expandWildcard(entry) {
   if (entry !== '*' && !entry.endsWith('/*')) return [entry || '.'];
@@ -159,6 +177,15 @@ export function readZip(b, filter = () => true) {
 
 // ------------------------------------------------------------------ compiler
 
+/** `file:line: ` of a TeaVM diagnostic. Its getters throw when it has no location. */
+function location(d) {
+  try {
+    return d.fileName ? `${d.fileName}:${d.lineNumber}: ` : '';
+  } catch {
+    return '';
+  }
+}
+
 export class Compiler {
   static async load() {
     const { exports } = await load(int8(loadAsset('java/compiler.wasm')), { noAutoImports: true });
@@ -222,10 +249,20 @@ export class Compiler {
     this._c.setTeaVMClasslib(int8(loadAsset('java/runtime-classlib.bin')));
     const errors = [];
     this._listener = (d) => {
-      if (d.type === 'teavm' && d.severity === 'error') errors.push(`${d.fileName ? `${d.fileName}:${d.lineNumber}: ` : ''}${d.message}`);
+      if (d.type === 'teavm' && d.severity === 'error') errors.push(`${location(d)}${d.message}`);
     };
-    const done = await this._c.generateWebAssembly({ outputName: 'app', mainClass: pkg ? `${pkg}.${MAIN_CLASS}` : MAIN_CLASS, assertionsRemoved: !assertions });
-    if (!done) return { errors };
+    const options = { outputName: 'app', mainClass: pkg ? `${pkg}.${MAIN_CLASS}` : MAIN_CLASS, assertionsRemoved: !assertions };
+    let crash = null;
+    const done = await this._c.generateWebAssembly(options).catch((e) => {
+      crash = `the compiler failed: ${e?.message ?? 'internal error'}`;
+    });
+    // What is missing is an error when the program gets there, as on a JVM (see scripts/compiler-fixes.mjs).
+    const isMissing = (e) => /(Class|Method|Field) \S+ was not found$/.test(e);
+    const fatal = errors.filter((e) => !isMissing(e)).map((e) => e.split('\n')[0]);
+    if (crash || fatal.length || (!done && !this._c.listWebAssemblyOutputFiles().includes('app.wasm'))) {
+      // Failures inside the compiler are usually caused by what is missing.
+      return { errors: [...errors.filter(isMissing).slice(0, 20), ...fatal, ...(crash ? [crash] : [])] };
+    }
     return { wasm: uint8(this._c.getWebAssemblyOutputFile('app.wasm')) };
   }
 }

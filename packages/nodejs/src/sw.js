@@ -322,7 +322,8 @@ self.addEventListener('fetch', (event) => {
   if (fromPreview) {
     const rel = url.pathname.slice(SCOPE_PATH.length) || '/';
     if (req.mode === 'navigate') {
-      event.respondWith(Response.redirect(`${SCOPE_PATH}/__owc/p/${fromPreview.cid}-${fromPreview.port}${rel}${url.search}`, 302));
+      // 307 keeps the method and body, so <form method="post" action="/path"> works.
+      event.respondWith(Response.redirect(`${SCOPE_PATH}/__owc/p/${fromPreview.cid}-${fromPreview.port}${rel}${url.search}`, 307));
     } else {
       event.respondWith(proxyPreview(fromPreview.cid, fromPreview.port, rel + url.search, req));
     }

@@ -1,6 +1,7 @@
 // `php -S host:port [-t docroot] [router.php]`: PHP's built-in web server, with the container's Node
 // http server in front of the CGI SAPI. Requests run one at a time, each in a fresh PHP request.
-import { createPhp, writeOut, quiet, ROUTER } from './runtime.js';
+import { createPhp, writeOut, ROUTER } from './runtime.js';
+import { invalidate } from './vfs.js';
 
 const fs = require('fs');
 const path = require('path');
@@ -98,6 +99,7 @@ function cgiRunner(extraIni) {
       variables = Object.keys(env);
       for (const k of variables) put(k, env[k]);
       input = body;
+      invalidate();
       output = [];
       await php.ccall('wasm_sapi_cgi_main', 'number', ['number', 'number'], [0, 0], { async: true });
       return parseCgi(Buffer.concat(output));
@@ -131,12 +133,14 @@ export async function serve({ address, docroot, router, extraIni }) {
       // Not percent-encoding: take it literally.
     }
     const remote = `${req.socket.remoteAddress ?? '127.0.0.1'}:${req.socket.remotePort ?? 0}`;
+    log(`${remote} Accepted`);
     const target = resolve(root, pathname);
     const respond = (status, headers, content) => {
       headers.Connection ??= 'close';
       res.writeHead(status, headers);
       res.end(req.method === 'HEAD' ? undefined : content);
       log(`${remote} [${status}]: ${req.method} ${req.url}`);
+      log(`${remote} Closing`);
     };
 
     const php = async (file, extra) => {

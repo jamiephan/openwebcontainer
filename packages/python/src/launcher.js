@@ -6,6 +6,7 @@
 import process from 'node:process';
 import { assetUrl, loadAsset, sleep } from 'owc:host';
 import { Children, forkExec, kill } from './children.js';
+import { pbkdf2Sync, scryptSync } from './kdf.js';
 import { installSockets } from './sockets.js';
 import { installStdio } from './stdio.js';
 import { installVfs } from './vfs.js';
@@ -17,6 +18,8 @@ const { stdlib, pip, buildId } = OWC_BUILD; // sizes of the zip files, set by bu
 // The browser's import(), which caches compiled code. The container redirects import() to its own
 // module loader wherever it recognizes one; the comment keeps it from doing so.
 const nativeImport = new Function('url', 'return import/**/(url)');
+
+const hex = (text) => Buffer.from(text, 'hex');
 
 /** The wasm module. Streaming lets the browser cache the compiled code between processes. */
 async function compile() {
@@ -125,6 +128,14 @@ async function main() {
     socketpair: net.socketpair,
     shutdown: net.shutdown,
     isRemote: net.isRemote,
+    pbkdf2(hash, password, salt, iterations, length) {
+      try {
+        return pbkdf2Sync(hex(password), hex(salt), iterations, length, hash).toString('hex');
+      } catch {
+        return ''; // a hash that Python has and the container has not
+      }
+    },
+    scrypt: (password, salt, length, N, r, p) => scryptSync(hex(password), hex(salt), length, { N, r, p }).toString('hex'),
   });
   python._api.rawRun('import _owc; _owc.install()');
   let code;

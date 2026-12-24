@@ -20,7 +20,7 @@
     "url": "git+https://github.com/jamiephan/openwebcontainer.git",
     "directory": "packages/python"
   },
-  "license": "(MIT AND MPL-2.0 AND Python-2.0 AND BSD-3-Clause AND Zlib)",
+  "license": "(MIT AND Apache-2.0 AND MPL-2.0 AND Python-2.0 AND BSD-3-Clause AND Zlib)",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

@@ -64,7 +64,8 @@ export async function buildClasslib({ vendor, src }) {
   };
 
   // First TeaVM's classes, then the ones that use their additions.
-  const visible = (s) => s.replace(/org\/teavm\/classlib\/(java\/(?:\w+\/)*)T(?=[A-Z])/g, '$1');
+  // (java.time is ThreeTen backport, in its own package.)
+  const visible = (s) => s.replace(/org\/teavm\/classlib\/(java\/(?:\w+\/)*)T(?=[A-Z])/g, '$1').replace(/org\/threeten\/bp\//g, 'java/time/');
   const bridge = sources(path.join(src, 'classlib/owc')).map((s) => ({ ...s, path: `owc/${s.path}` }));
   for (const [file, data] of compile([...sources(path.join(src, 'classlib/teavm')), ...bridge])) {
     runtime.set(file, data);

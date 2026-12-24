@@ -26,11 +26,14 @@ extensionsUrl, composerUrl })`.
 - `php -S host:port [-t docroot] [router.php]`: static files, front controllers (`PATH_INFO`), router
   scripts, GET/POST/uploads/cookies, sessions (in `/tmp`), redirects and status codes. Each request
   starts from a clean state, and a fatal error or crash does not stop the server.
-- `composer`: `install`, `require`, `update`, `dump-autoload`, ... Packages are downloaded through the
-  container's network, so archives from hosts without CORS (GitHub) need the OpenWebContainer proxy.
+- `composer`: `create-project`, `install`, `require`, `update`, `dump-autoload`, scripts, ... Packages are
+  downloaded through the container's network, so archives from hosts without CORS (GitHub) need the
+  OpenWebContainer proxy. `install` from a lockfile downloads them in parallel.
+- Laravel (`php artisan serve`), Symfony, Slim, WordPress (with its SQLite plugin) and PHPUnit.
 - `http://` and `https://` URLs in `file_get_contents()` and `fopen()` (with `stream_context_create()`
   options). `localhost` URLs reach servers inside the container.
-- `exec()`, `shell_exec()`, `system()`, `passthru()` and backticks run commands in the container.
+- `proc_open()`, `popen()`, `exec()`, `shell_exec()`, `system()`, `passthru()` and backticks run
+  commands in the container. `sleep()` and `usleep()` wait without spinning.
 - Extensions: bcmath, calendar, ctype, date, dom, exif, filter, hash, json, libxml, mbstring,
   OPcache, openssl, pcre, PDO, pdo_sqlite, Phar, random, Reflection, session, SimpleXML, SPL, sqlite3,
   standard, tokenizer, uri, xml, xmlreader, xmlwriter, zip, zlib.
@@ -38,18 +41,14 @@ extensionsUrl, composerUrl })`.
 ## Limits
 
 - No curl, iconv, intl, gd, fileinfo (`finfo`, `mime_content_type()`) or pdo_mysql/pdo_pgsql.
-- `proc_open()` and `popen()` are disabled, so Composer scripts and tools that need subprocesses
-  (git checkouts, `composer run-script` of shell commands) do not work. `exec()` and friends
-  wait for the command to finish before returning its output, and give it no input.
 - No raw sockets (`fsockopen`, database servers over TCP).
 - `php -S` handles one request at a time, like PHP's. A script that requests its own server times out.
   `php_sapi_name()` is `cgi-fcgi`, not `cli-server`.
-- The browser preview does not store cookies, so `$_SESSION` does not persist between preview page
-  loads. Sessions work for clients inside the container.
 - Each `php` process loads its own runtime, which takes about half a second.
 - Runaway recursion is only stopped when memory runs out, which takes several seconds.
-- `http_get_last_response_headers()` returns null; use `$http_response_header` or
-  `stream_get_meta_data()`.
+- `proc_open()` supports pipes, files and inherited descriptors, not PTYs.
+- Zend's memory manager is off for `composer` (`USE_ZEND_ALLOC=0`), as it cannot handle large
+  downloads here. Set the same for other scripts that run out of memory well below `memory_limit`.
 
 ## Licences
 

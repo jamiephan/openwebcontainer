@@ -377,6 +377,14 @@ export const templates = {
   },
 
   // ------------------------------------------------------------------ Python
+  django: {
+    language: 'python',
+    label: 'Django',
+    group: 'Python',
+    open: 'expenses/views.py',
+    command: 'pip install -r requirements.txt && python manage.py migrate && python manage.py runserver',
+    test: { port: 8000, expect: 'Night train to Vienna' },
+  },
   flask: {
     language: 'python',
     label: 'Flask',
@@ -392,6 +400,31 @@ export const templates = {
     open: 'main.py',
     command: 'pip install -r requirements.txt && uvicorn main:app --port 8000',
     test: { port: 8000, expect: 'Plant shelf' },
+  },
+  streamlit: {
+    language: 'python',
+    label: 'Streamlit',
+    group: 'Python',
+    open: 'app.py',
+    command: 'pip install -r requirements.txt && streamlit run app.py',
+    test: { port: 8501, expect: 'Palmer penguins' },
+  },
+  matplotlib: {
+    language: 'python',
+    label: 'pandas + Matplotlib',
+    group: 'Python',
+    open: 'analyze.py',
+    command: 'pip install -r requirements.txt && python analyze.py && python -m http.server -d site',
+    test: { port: 8000, expect: 'Mauna Loa' },
+  },
+  pytest: {
+    language: 'python',
+    label: 'pytest',
+    group: 'Python',
+    open: 'tests/test_cart.py',
+    command: 'pip install -r requirements.txt && pytest',
+    server: false,
+    test: { expect: '11 passed' },
   },
   python: {
     language: 'python',
@@ -412,6 +445,31 @@ export const templates = {
     command: 'bundle install && bundle exec ruby app.rb',
     test: { port: 4567, expect: 'Hello from Sinatra' },
   },
+  roda: {
+    language: 'ruby',
+    label: 'Roda',
+    group: 'Ruby',
+    open: 'app.rb',
+    command: 'bundle install && bundle exec rackup -p 9292',
+    test: { port: 9292, expect: 'Roda todos' },
+  },
+  rack: {
+    language: 'ruby',
+    label: 'Rack',
+    group: 'Ruby',
+    open: 'app.rb',
+    command: 'bundle install && bundle exec rackup -p 9292',
+    test: { port: 9292, expect: 'Rack guestbook' },
+  },
+  rspec: {
+    language: 'ruby',
+    label: 'RSpec',
+    group: 'Ruby',
+    open: 'spec/shopping_cart_spec.rb',
+    command: 'bundle install && bundle exec rspec',
+    server: false,
+    test: { expect: '5 examples, 0 failures' },
+  },
   ruby: {
     language: 'ruby',
     label: 'Plain Ruby',
@@ -423,6 +481,33 @@ export const templates = {
   },
 
   // ------------------------------------------------------------------ PHP
+  laravel: {
+    language: 'php',
+    label: 'Laravel',
+    group: 'PHP',
+    source: 'composer create-project laravel/laravel',
+    open: 'routes/web.php',
+    command: 'composer install && php artisan serve',
+    test: { port: 8000, expect: 'No notes yet.' },
+  },
+  symfony: {
+    language: 'php',
+    label: 'Symfony',
+    group: 'PHP',
+    source: 'composer create-project symfony/skeleton',
+    open: 'src/Controller/TodoController.php',
+    command: 'composer install && php -S 0.0.0.0:8000 -t public',
+    test: { port: 8000, expect: 'Nothing to do yet.' },
+  },
+  wordpress: {
+    language: 'php',
+    label: 'WordPress',
+    group: 'PHP',
+    source: 'composer require roots/wordpress',
+    open: 'wp-config.php',
+    command: 'composer install && php -S 0.0.0.0:8000 -t wordpress',
+    test: { port: 8000, expect: 'Hello world!' },
+  },
   php: {
     language: 'php',
     label: 'PHP + SQLite',
@@ -440,6 +525,16 @@ export const templates = {
     command: 'composer install && php -S 0.0.0.0:8000 -t public',
     test: { port: 8000, expect: 'Hello, world!' },
   },
+  phpunit: {
+    language: 'php',
+    label: 'PHPUnit',
+    group: 'PHP',
+    source: 'composer require --dev phpunit/phpunit',
+    open: 'tests/CartTest.php',
+    command: 'composer install && vendor/bin/phpunit',
+    server: false,
+    test: { expect: 'OK (6 tests' },
+  },
 
   // ------------------------------------------------------------------ Java
   'java-http': {
@@ -449,6 +544,30 @@ export const templates = {
     open: 'Main.java',
     command: 'java Main.java',
     test: { port: 8080, expect: 'Hello from Java' },
+  },
+  'java-rest': {
+    language: 'java',
+    label: 'Java JSON API',
+    group: 'Java',
+    open: 'Main.java',
+    command: 'java Libs.java && java -cp "lib/*" Main.java',
+    test: { port: 8080, expect: 'Bookshelf' },
+  },
+  'java-chat': {
+    language: 'java',
+    label: 'Java chat (SSE)',
+    group: 'Java',
+    open: 'Main.java',
+    command: 'java Main.java',
+    test: { port: 8080, expect: 'Java chat room' },
+  },
+  'java-markdown': {
+    language: 'java',
+    label: 'Java Markdown site',
+    group: 'Java',
+    open: 'content/index.md',
+    command: 'java Libs.java && java -cp "lib/*" Main.java',
+    test: { port: 8080, expect: 'Field notes' },
   },
   java: {
     language: 'java',

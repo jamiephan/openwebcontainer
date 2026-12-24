@@ -13,6 +13,10 @@ const PIP = {
   url: 'https://files.pythonhosted.org/packages/81/58/267b69da183283de67d6f1567dca30b7725f556a5a96451a096e426097e4/pip-26.3.1-py3-none-any.whl',
   sha256: '5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb',
 };
+const TZDATA = {
+  url: 'https://files.pythonhosted.org/packages/0a/66/9a06c2227fedfd4919f0eaaa8b94377d9730882a7e4f95823c9a331ab5e1/tzdata-2026.6-py2.py3-none-any.whl',
+  sha256: '0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec',
+};
 
 /** Replace texts that must be there: a new Pyodide version that changes them has to fail the build. */
 function edit(name, source, edits) {
@@ -58,6 +62,41 @@ const STDLIB_EDITS = {
 
     def close(self):
         # This function`],
+  ],
+  // The time zones that a system has in /usr/share/zoneinfo. An installed tzdata comes first.
+  'zoneinfo/_common.py': [
+    [`def load_tzdata(key):
+    from`, `def load_tzdata(key):
+    try:
+        return _load_tzdata(key, "tzdata")
+    except ZoneInfoNotFoundError:
+        return _load_tzdata(key, "_owc_tzdata")
+
+
+def _load_tzdata(key, package):
+    from`],
+    ['".".join(["tzdata.zoneinfo"]', '".".join([f"{package}.zoneinfo"]'],
+    [`        import sys
+        if "tzdata" not in sys.modules:
+            raise ZoneInfoNotFoundError(
+               f"No time zone found with key {key}. \\n"
+                " On Pyodide you must do pyodide.loadPackage('tzdata')"
+                " package before you use zoneinfo.")
+`, ''],
+  ],
+  'zoneinfo/_tzpath.py': [
+    [`    try:
+        zones_file = resources.files("tzdata").joinpath("zones")
+`, `    try:
+        try:
+            zones_file = resources.files("tzdata").joinpath("zones")
+        except ImportError:
+            zones_file = resources.files("_owc_tzdata").joinpath("zones")
+`],
+  ],
+  'hashlib.py': [
+    ['    from _hashlib import pbkdf2_hmac\n', '    from _owc_kdf import pbkdf2_hmac\n'],
+    ['    from _hashlib import scrypt  # noqa: F401\n', '    from _owc_kdf import scrypt  # noqa: F401\n'],
   ],
   // One request after another, which also means that a connection can't be kept waiting for the next.
   'socketserver.py': [
@@ -198,6 +237,7 @@ export default async function build({ pkg, dist, root, common }) {
   const py = await loadPyodide({ indexURL: pyodideDir });
   py.FS.writeFile('/tmp/stdlib.zip', readFileSync(path.join(pyodideDir, 'python_stdlib.zip')));
   py.FS.writeFile('/tmp/pip.whl', await download(PIP, path.join(root, 'node_modules/.cache/owc-python')));
+  py.FS.writeFile('/tmp/tzdata.whl', await download(TZDATA, path.join(root, 'node_modules/.cache/owc-python')));
   const edits = {};
   for (const f of readdirSync(src('python'))) edits[f] = readFileSync(src(`python/${f}`), 'utf8');
   const read = (name) => py.runPython(`import zipfile; zipfile.ZipFile('/tmp/stdlib.zip').read(${JSON.stringify(name)}).decode()`);

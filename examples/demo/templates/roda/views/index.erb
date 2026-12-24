@@ -1,0 +1,27 @@
+<h1>Roda todos</h1>
+
+<% if flash['notice'] %>
+  <p class="notice"><%= flash['notice'] %></p>
+<% end %>
+
+<form class="add" method="post" action="todos">
+  <%== csrf_tag('/todos') %>
+  <input name="title" placeholder="What needs doing?" autocomplete="off">
+  <button>Add</button>
+</form>
+
+<ul>
+  <% App::TODOS.each do |todo| %>
+    <li class="<%= 'done' if todo.done %>">
+      <span><%= todo.title %></span>
+      <% %w[toggle delete].each do |action| %>
+        <form method="post" action="todos/<%= todo.id %>/<%= action %>">
+          <%== csrf_tag("/todos/#{todo.id}/#{action}") %>
+          <button><%= action == 'delete' ? 'Delete' : todo.done ? 'Undo' : 'Done' %></button>
+        </form>
+      <% end %>
+    </li>
+  <% end %>
+</ul>
+
+<p>Visits in this session: <%= session['visits'] %></p>

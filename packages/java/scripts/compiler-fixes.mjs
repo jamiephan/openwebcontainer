@@ -6,7 +6,7 @@
 //   213f0a9d give a type to coroutine block that consumes stack values (#1393)
 //   f4f1fef9 the same for the wrapper block of a conditional (#1380)
 // There is no newer browser build, so the same changes are made to the
-// compiled module. Every edit keeps the length, so no section size changes.
+// compiled module. The last two entries are our own. Every edit keeps the length, so no section size changes.
 // Drop this file when the vendored compiler is updated.
 const FIXES = [
   {
@@ -28,6 +28,14 @@ const FIXES = [
   {
     before: '20002001fb02e320021044fb05a31c030b2000fb02a31c02fb02891a040b',
     after: '20002001fb02e320021044fb05a31c030b2000fb02a31c0301010101010b',
+  },
+  // TeaVM.build: go on when a class or method is missing (a return becomes a
+  // nop). Each such place already throws NoClassDefFoundError or
+  // NoSuchMethodError, so libraries with optional dependencies link, and fail
+  // only where a JVM would: when the code is reached.
+  {
+    before: '200010f9194504402000fb02ec110310b04cfb17b801108b010d010b0f0b2000fb02ec11',
+    after: '200010f9194504402000fb02ec110310b04cfb17b801108b010d010b010b2000fb02ec11',
   },
 ];
 

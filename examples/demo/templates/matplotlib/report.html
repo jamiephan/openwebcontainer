@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Carbon dioxide at Mauna Loa</title>
+    <style>
+      :root { font: 17px/1.6 system-ui, sans-serif; color: #191919; background: #fff; }
+      main { max-width: 46rem; margin: 8vh auto; padding: 0 1rem; }
+      h1 { margin: 0; font-size: 2.2rem; line-height: 1.2; }
+      h2 { margin: 3rem 0 0.5rem; font-size: 1.25rem; }
+      img { display: block; width: 100%; height: auto; }
+      table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+      th, td { padding: 0.3rem 1.5rem 0.3rem 0; border-bottom: 1px solid #e3e3e3; text-align: left; }
+      footer { margin: 3rem 0; font-size: 0.85rem; color: #666; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Carbon dioxide at Mauna Loa</h1>
+      <p>
+        The air held {{ first }} parts per million of CO₂ in {{ first_date }} and {{ last }} in
+        {{ last_date }}, with the seasons taken out.
+      </p>
+      <img src="trend.svg" alt="Line chart of CO₂ from {{ first_date }} to {{ last_date }}, rising from {{ first }} to {{ last }} ppm">
+
+      <h2>It rises faster every decade but one</h2>
+      <p>{{ early }} ppm a year in the first decade, {{ late }} ppm a year in the current one.</p>
+      <img src="growth.svg" alt="Bar chart of the yearly rise by decade; the table has the numbers">
+      <details><summary>Table</summary>{{ table }}</details>
+
+      <h2>The year breathes</h2>
+      <p>Plants of the northern hemisphere take up CO₂ in summer and return it in winter, a swing of {{ swing }} ppm.</p>
+      <img src="seasons.svg" alt="Line chart of the average difference from the trend by month, highest in May and lowest in September">
+
+      <footer>
+        Made with {{ versions }}. Data: Xin Lan, NOAA Global Monitoring Laboratory
+        (gml.noaa.gov/ccgg/trends) and Ralph Keeling, Scripps Institution of Oceanography
+        (scrippsco2.ucsd.edu).
+      </footer>
+    </main>
+  </body>
+</html>

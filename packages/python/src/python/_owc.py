@@ -134,6 +134,9 @@ class _Patches:
         "urllib3.contrib.emscripten": "_patch_urllib3",
         "pip._vendor.urllib3.contrib.emscripten": "_patch_urllib3",
         "pip._vendor.distlib.scripts": "_patch_distlib",
+        "django.utils.autoreload": "_patch_django",
+        "streamlit.runtime.scriptrunner.script_runner": "_patch_streamlit_runner",
+        "streamlit.web.bootstrap": "_patch_streamlit_bootstrap",
         "werkzeug._reloader": "_patch_werkzeug_reloader",
         "werkzeug.serving": "_patch_werkzeug_serving",
     }
@@ -173,6 +176,97 @@ def _patch_anyio(module):
         return func(*args)
 
     module.AsyncIOBackend.run_sync_in_worker_thread = run_sync_in_worker_thread
+
+
+def _patch_django(module):
+    """`runserver` runs the server in a thread and looks for changes in the main one.
+
+    Here the server's own loop does the looking, once a second.
+    """
+    import socketserver
+    import threading
+    import traceback
+    import types
+
+    def start_django(reloader, main_func, *args, **kwargs):
+        module.ensure_echo_on()
+        ticker = None
+        looked = 0
+
+        def look(thread):
+            nonlocal ticker, looked
+            if ticker is None:
+                # Everything run() does before its loop
+                reloader.run_loop = lambda: None
+                reloader.run(thread)
+                del reloader.run_loop
+                ticker = reloader.tick()
+            if time.monotonic() - looked >= 1:
+                next(ticker)
+                looked = time.monotonic()
+
+        def service_actions(server):
+            look(threading.current_thread())
+
+        original = socketserver.BaseServer.service_actions
+        socketserver.BaseServer.service_actions = service_actions
+        reloader.SLEEP_TIME = 0
+        try:
+            module.check_errors(main_func)(*args, **kwargs)
+        except Exception:
+            # Such as a syntax error. Start again when a file was changed, also right after this is shown.
+            error = traceback.format_exc()
+            look(types.SimpleNamespace(is_alive=lambda: False))
+            print(error, file=sys.stderr, flush=True)
+        finally:
+            socketserver.BaseServer.service_actions = original
+        del reloader.SLEEP_TIME
+        while not reloader.should_stop:
+            if ticker is None:
+                look(types.SimpleNamespace(is_alive=lambda: False))
+            next(ticker)
+
+    module.start_django = start_django
+
+
+def _patch_streamlit_runner(module):
+    """Each run of an app's script gets a thread. Here it is a step of the server's event loop.
+
+    Streamlit does the same for everything else that uses threads when it runs on Pyodide.
+    """
+    import threading
+
+    def start(self):
+        import asyncio
+        if self._script_thread is not None:
+            raise RuntimeError("ScriptRunner was already started")
+        self._script_thread = thread = threading.current_thread()
+
+        def run():
+            try:
+                self._run_script_thread()
+            finally:
+                # The thread goes on without the script.
+                vars(thread).pop("streamlit_script_run_ctx", None)
+
+        asyncio.get_running_loop().call_soon(run)
+
+    module.ScriptRunner.start = start
+
+
+def _patch_streamlit_bootstrap(module):
+    """On Pyodide, Streamlit expects an event loop that always runs; ours starts with the server."""
+    watch = module._install_config_watchers
+    started = module._on_server_start
+    options = []
+
+    def _on_server_start(server):
+        for flags in options:
+            watch(flags)
+        started(server)
+
+    module._install_config_watchers = options.append
+    module._on_server_start = _on_server_start
 
 
 def _patch_distlib(module):
@@ -266,6 +360,7 @@ def _writes_bytecode():
 def install():
     global host
     import _owc_host as host
+    del sys.modules["_owc_host"]  # programs that walk through all modules expect Python ones
     from _pyodide import LazyAsyncio
     if isinstance(sys.modules.get("asyncio"), LazyAsyncio):
         del sys.modules["asyncio"]

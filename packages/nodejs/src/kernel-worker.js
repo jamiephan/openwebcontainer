@@ -214,7 +214,7 @@ class KernelHost {
     }
   }
 
-  /** Outbound HTTP for `fetchSync` (runtime/host.js): direct when CORS allows it, else the proxy. */
+  /** Outbound HTTP for the kernel (npm, curl) and `fetchSync` (runtime/host.js): direct when CORS allows it, else the proxy. */
   async _outboundFetch({ url, method, headers }, body) {
     const init = { method, headers, body: body.length ? body.slice() : undefined, credentials: 'omit' };
     const proxy = this._config.proxyUrl;
@@ -281,9 +281,8 @@ class KernelHost {
       sockData: (sock, data) => this._ws.data(sock, data),
       sockClosed: (sock) => queueMicrotask(() => this._ws.closed(sock)),
       fetch: async (url, method, headersJson, body) => {
-        const headers = JSON.parse(headersJson);
-        const r = await fetch(url, { method, headers, body: body || undefined });
-        return { status: r.status, headers: JSON.stringify([...r.headers]), body: new Uint8Array(await r.arrayBuffer()) };
+        const r = await this._outboundFetch({ url, method, headers: JSON.parse(headersJson) }, body ?? new Uint8Array(0));
+        return { status: r.head.status, headers: JSON.stringify(r.head.headers), body: r.body };
       },
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     };

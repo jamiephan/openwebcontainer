@@ -2,6 +2,7 @@
 import { cli } from './cli.js';
 import { serve } from './server.js';
 import { writeOut } from './runtime.js';
+import { prefetch } from './prefetch.js';
 
 const host = require('owc:host');
 const path = require('path');
@@ -45,6 +46,10 @@ async function main() {
   const args = process.argv.slice(2);
   if (path.basename(process.argv[1]) === 'composer') {
     process.env.COMPOSER_ALLOW_SUPERUSER ??= '1';
+    // Zend's allocator trims mmap()ed regions to align its blocks, which Emscripten
+    // cannot do, so large downloads run out of memory. Plain malloc() copes.
+    process.env.USE_ZEND_ALLOC ??= '0';
+    prefetch(args);
     process.exit(await cli(args, { composer: true }));
   }
   const found = options(args);

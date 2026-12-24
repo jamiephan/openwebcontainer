@@ -1,14 +1,14 @@
 // One PHP instance: the Emscripten module of a SAPI, with its extensions, the container's files and
 // this process' stdio.
 import { mountContainer } from './vfs.js';
-import { httpFetch } from './net.js';
+import { httpFetch, headerBridge } from './net.js';
+import { processBridge } from './process.js';
 import prelude from './prelude.php';
 import router from './router.php';
 
 const host = require('owc:host');
 const fs = require('fs');
 const tty = require('tty');
-const child_process = require('child_process');
 
 /** Extensions in load order (dependants after what they need). */
 const EXTENSIONS = ['zlib', 'dom', 'xml', 'simplexml', 'xmlreader', 'xmlwriter', 'mbstring', 'openssl', 'sqlite', 'pdo-sqlite', 'phar', 'zip'];
@@ -39,11 +39,6 @@ globalThis.__owcFetch = async (input, init) => {
 // The module is built for a web page; vrzno looks these up while starting.
 globalThis.window ??= globalThis;
 globalThis.document ??= { addEventListener() {}, getElementById: () => null };
-
-function spawn(command) {
-  const r = child_process.spawnSync('/bin/sh', ['-c', command], { stdio: ['inherit', 'pipe', 'inherit'] });
-  return JSON.stringify({ stdout: Buffer.from(r.stdout ?? []).toString('base64'), status: r.status ?? 1 });
-}
 
 /** Write to one of the process' descriptors; a closed pipe ends the program, as SIGPIPE would. */
 export function writeOut(fd, bytes) {
@@ -76,7 +71,7 @@ function readLine() {
 const ini = (extra) => `extension_dir=/preload
 ${EXTENSIONS.map((n) => `extension=php-${n}.so`).join('\n')}
 date.timezone=UTC
-disable_functions=exec,shell_exec,system,passthru,proc_open,popen
+disable_functions=exec,shell_exec,system,passthru,proc_open,proc_close,proc_get_status,proc_terminate,popen,pclose,sleep,usleep,http_get_last_response_headers,http_clear_last_response_headers
 auto_prepend_file=${PRELUDE}
 sys_temp_dir=/tmp
 upload_tmp_dir=/tmp
@@ -100,8 +95,9 @@ export async function createPhp(sapi, { stdio, extraIni = '', interactive = fals
   const factory = host.runAsset(`php/php-${sapi}.js`).default;
   const module = wasmModule(sapi);
   const php = await factory({
-    ENV: { HOME: require('os').homedir(), ...process.env, PHPRC: '/owc', LD_LIBRARY_PATH: '/preload' },
-    shared: { owcSpawn: spawn },
+    // (The glue overwrites a plain `ENV` option with its own object.)
+    preRun: [(m) => Object.assign(m.ENV, { HOME: require('os').homedir(), ...process.env, PHP_BINARY: '/usr/local/bin/php', PHPRC: '/owc', LD_LIBRARY_PATH: '/preload' })],
+    shared: { ...processBridge, ...headerBridge },
     locateFile: (name) => `owc-lib:${name}`,
     instantiateWasm(imports, done) {
       done(new WebAssembly.Instance(module, imports), module);
@@ -133,7 +129,8 @@ export async function createPhp(sapi, { stdio, extraIni = '', interactive = fals
   const view = (buffer, offset, length) => new Uint8Array(buffer.buffer, buffer.byteOffset + offset, length);
   const ops = [
     { read: (stream, buffer, offset, length) => read(view(buffer, offset, length)) },
-    { write: (stream, buffer, offset, length) => (write(view(buffer, offset, length).slice()), length) },
+    // A CGI response is what goes to fd 1 itself; php://stdout duplicates it, and means the terminal.
+    { write: (stream, buffer, offset, length) => ((stream.fd === 1 ? write : (b) => writeOut(1, b))(view(buffer, offset, length).slice()), length) },
     { write: (stream, buffer, offset, length) => (error(quiet(view(buffer, offset, length).slice())), length) },
   ];
   ops.forEach((o, fd) => {

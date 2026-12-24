@@ -44,6 +44,8 @@ Nothing is downloaded until a Ruby command runs; the first one fetches the runti
 - Gems with C extensions cannot be installed (there is no compiler). No `bigdecimal`, `io/console`,
   `readline`, `fiddle`, so not the real IRB: `irb` here is a small REPL of its own, without history
   or completion.
+- Frameworks that need a C extension to start cannot run: Rails (`bigdecimal`, `nokogiri`), Grape
+  and Hanami (`bigdecimal`), Jekyll (`ffi`, `eventmachine`). Sinatra, Roda and plain Rack do.
 - No TCP or TLS sockets to the outside world, and no UDP or UNIX sockets. Redirects are followed by
   `fetch` before Ruby sees them.
 - `/usr` belongs to the standard library embedded in the runtime: files the container has under

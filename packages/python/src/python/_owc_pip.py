@@ -11,6 +11,9 @@ def configure():
         "PIP_ONLY_BINARY": ":all:",
         # Packages with native code that are not on PyPI for this platform
         "PIP_FIND_LINKS": "/usr/local/lib/pyodide-packages.html",
+        # Compiling all of a large package takes longer than installing it. Python compiles what a
+        # program imports, and keeps the result.
+        "PIP_COMPILE": "0",
         # The animated bar is drawn by a thread.
         "PIP_PROGRESS_BAR": "off",
         "PIP_DISABLE_PIP_VERSION_CHECK": "1",

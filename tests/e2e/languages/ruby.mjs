@@ -146,4 +146,47 @@ p r.read
       });
     },
   },
+  {
+    name: 'roda template: CSRF-protected form POST, session and redirect',
+    timeout: 150000,
+    async fn(page) {
+      await mount(page, tree(new URL('roda/', templates)));
+      await withServer(page, 'bundle install && bundle exec rackup -p 9292', 9292, async (url) => {
+        // A real tab: cookies are kept by the preview, and the form carries the CSRF token.
+        const tab = await page.context().newPage();
+        try {
+          await tab.goto(url);
+          await tab.fill('input[name=title]', 'from the test');
+          await tab.click('form.add button');
+          await tab.waitForSelector('.notice');
+          const text = await tab.innerText('body');
+          assert.match(text, /Added .from the test/);
+          assert.match(text, /Visits in this session: 2/);
+        } finally {
+          await tab.close();
+        }
+      });
+    },
+  },
+  {
+    name: 'rack template: form POST follows its redirect and sets a cookie',
+    timeout: 150000,
+    async fn(page) {
+      await mount(page, tree(new URL('rack/', templates)));
+      await withServer(page, 'bundle install && bundle exec rackup -p 9292', 9292, async (url) => {
+        const tab = await page.context().newPage();
+        try {
+          await tab.goto(url);
+          await tab.fill('input[name=name]', 'Ada');
+          await tab.fill('input[name=message]', '<i>hi</i>');
+          await tab.click('button');
+          await tab.waitForSelector('time');
+          assert.match(await tab.innerText('ul'), /Ada .*\n<i>hi<\/i>/);
+          assert.equal(await tab.inputValue('input[name=name]'), 'Ada');
+        } finally {
+          await tab.close();
+        }
+      });
+    },
+  },
 ];

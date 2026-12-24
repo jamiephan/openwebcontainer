@@ -1,0 +1,28 @@
+{% extends 'base.html.twig' %}
+
+{% block body %}
+    <h1>Symfony <span>{{ symfony_version }}</span></h1>
+    <p class="lead">Routing attributes, Twig and sessions, running in your browser.</p>
+
+    {% for message in app.flashes('success') %}
+        <p class="flash">{{ message }}</p>
+    {% endfor %}
+
+    <form method="post" action="{{ relative_path(path('todo_add')) }}" class="add">
+        <input name="title" placeholder="What needs doing?" maxlength="120" required autocomplete="off">
+        <button>Add</button>
+    </form>
+
+    <ul>
+        {% for todo in todos %}
+            <li>
+                {{ todo }}
+                <form method="post" action="{{ relative_path(path('todo_remove', {index: loop.index0})) }}">
+                    <button class="remove" aria-label="Remove">&times;</button>
+                </form>
+            </li>
+        {% else %}
+            <li class="empty">Nothing to do yet.</li>
+        {% endfor %}
+    </ul>
+{% endblock %}

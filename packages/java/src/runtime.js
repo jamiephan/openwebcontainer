@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fetchSync, loadAsset, net, sleep } from 'owc:host';
 import { load } from '../vendor/compiler.wasm-runtime.js';
-import { MAIN_CLASS } from './compiler.js';
+import { MAIN_CLASS, resourceFinder } from './compiler.js';
 
 const SOCKET = 1;
 const PORT = 2;
@@ -203,6 +203,8 @@ export async function runProgram(wasm, args, properties) {
   const cwd = properties['user.dir'];
   const abs = (p) => (p.startsWith('/') ? p : `${cwd}/${p}`);
 
+  const findResource = resourceFinder(properties['java.class.path']);
+
   const owc = {
     print: (fd, text) => output(fd, enc.encode(text)),
     writeStdio: (fd, b) => output(fd, uint8(b).slice()),
@@ -325,6 +327,10 @@ export async function runProgram(wasm, args, properties) {
       } catch {
         return null;
       }
+    },
+    resource(name) {
+      const data = findResource(name);
+      return data && int8(data);
     },
     httpDate: () => new Date().toUTCString(),
   };

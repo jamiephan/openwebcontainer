@@ -58,4 +58,23 @@ public final class HexFormat {
         }
         return result;
     }
+
+    public static int fromHexDigits(CharSequence string) {
+        return fromHexDigits(string, 0, string.length());
+    }
+
+    public static int fromHexDigits(CharSequence string, int from, int to) {
+        if (to - from > 8) {
+            throw new IllegalArgumentException("string is too long: " + (to - from));
+        }
+        int value = 0;
+        for (int i = from; i < to; i++) {
+            int digit = Character.digit(string.charAt(i), 16);
+            if (digit < 0) {
+                throw new NumberFormatException("not a hexadecimal digit: \"" + string.charAt(i) + "\"");
+            }
+            value = value << 4 | digit;
+        }
+        return value;
+    }
 }

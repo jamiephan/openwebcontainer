@@ -1,6 +1,8 @@
 // PHP's http:// and https:// stream wrappers (from the vrzno extension in the build) call fetch().
 // This is that fetch: the outside world goes through owc:host's synchronous HTTP, and localhost goes
 // to the container's own virtual network.
+import { direct, prefetched } from './prefetch.js';
+
 const host = require('owc:host');
 
 const LOOPBACK = /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1?\])$/;
@@ -49,7 +51,12 @@ function loopback(url, { method = 'GET', headers = {}, body }) {
 
 /** The parts of a fetch Response that vrzno reads. A real one would hide Set-Cookie from PHP. */
 export async function httpFetch(input, init = {}) {
-  let url = new URL(String(input));
+  last = null;
+  const ahead = (init.method || 'GET') === 'GET' && (await prefetched(String(input)));
+  if (ahead) return response(ahead.status, ahead.statusText, ahead.headers, new Uint8Array(ahead.bytes));
+  // With a token the API is the way in (private repositories).
+  const authorized = Object.keys(init.headers ?? {}).some((k) => /^authorization$/i.test(k));
+  let url = new URL(authorized ? String(input) : direct(String(input)));
   const body = typeof init.body === 'string' ? enc.encode(init.body) : init.body;
   const options = { method: init.method || 'GET', headers: { ...init.headers }, body };
   let r;
@@ -64,8 +71,19 @@ export async function httpFetch(input, init = {}) {
     if (!location || r.status < 300 || r.status >= 400 || redirects === 20 || !['GET', 'HEAD'].includes(options.method)) break;
     url = new URL(location[1], url);
   }
+  return response(r.status, r.statusText, r.headers, r.body.slice());
+}
+
+// The built-in http_get_last_response_headers() knows nothing of this wrapper; see prelude.php.
+let last = null;
+export const headerBridge = {
+  owcLastHeaders: () => JSON.stringify(last),
+  owcClearHeaders: () => void (last = null),
+};
+
+function response(status, statusText, all, bytes) {
   // The body arrives already decoded; leaving these would make PHP code (Composer) decode it again.
-  const headers = r.headers.filter(([k]) => !/^(content-encoding|content-length|transfer-encoding)$/i.test(k));
-  const bytes = r.body.slice();
-  return { status: r.status, statusText: r.statusText, headers: { entries: () => headers }, arrayBuffer: async () => bytes.buffer };
+  const headers = all.filter(([k]) => !/^(content-encoding|content-length|transfer-encoding)$/i.test(k));
+  last = [`HTTP/1.1 ${status} ${statusText}`, ...headers.map(([k, v]) => `${k}: ${v}`)];
+  return { status, statusText, headers: { entries: () => headers }, arrayBuffer: async () => bytes.buffer };
 }

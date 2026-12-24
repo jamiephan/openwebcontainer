@@ -13,8 +13,9 @@ TeaVM's compiler for browsers, [teavm-javac](https://github.com/konsoletyper/tea
 
 The files are unmodified. The build changes copies of them:
 
-- `scripts/compiler-fixes.mjs` applies upstream fixes for wrong code to `compiler.wasm`. It stops the
-  build if the file is not the one above.
+- `scripts/compiler-fixes.mjs` changes a few bytes of `compiler.wasm`: upstream fixes for wrong code,
+  complete error messages, and going on when a class is missing. It stops the build if the file is
+  not the one above.
 - `scripts/classlib.mjs` adds the classes in `src/classlib` to the two class library archives.
 
 `/playground/4/` is the version that teavm.org's own playground uses. The older `/2/` and `/3/` fail

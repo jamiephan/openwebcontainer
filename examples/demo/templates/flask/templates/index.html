@@ -13,13 +13,13 @@
       <ul>
         {% for task in tasks %}
         <li>
-          <form method="post" action="{{ url_for('toggle', number=loop.index0) }}">
+          <form method="post" action="tasks/{{ loop.index0 }}/toggle">
             <button class="task{{ ' done' if task.done }}">{{ task.text }}</button>
           </form>
         </li>
         {% endfor %}
       </ul>
-      <form method="post" action="{{ url_for('add') }}" class="add">
+      <form method="post" action="tasks" class="add">
         <input name="text" placeholder="New task" aria-label="New task" required>
         <button>Add</button>
       </form>

@@ -579,6 +579,47 @@ export const tests = [
     },
   },
   {
+    name: 'preview: a form POST to an absolute path keeps its method and body',
+    async fn(page) {
+      await mount(page, {
+        'form.js': file(`require('http').createServer((q, s) => {
+          let body = '';
+          q.on('data', (d) => (body += d)).on('end', () => {
+            s.setHeader('content-type', 'text/html');
+            s.end(q.url === '/' ? '<form method="post" action="/sign"><input name="who" value="Ada"></form>' : '<p>' + q.method + ' ' + q.url + ' ' + body);
+          });
+        }).listen(8125)`),
+      });
+      const text = await page.evaluate(async () => {
+        const ready = new Promise((resolve) => {
+          const off = window.wc.on('server-ready', (p, u) => p === 8125 && (off(), resolve(u)));
+        });
+        const proc = await window.wc.spawn('node', ['form.js']);
+        const frame = document.body.appendChild(document.createElement('iframe'));
+        const loaded = () => new Promise((resolve) => (frame.onload = resolve));
+        let load = loaded();
+        frame.src = await ready;
+        await load;
+        load = loaded();
+        frame.contentDocument.querySelector('form').submit();
+        await load;
+        const text = frame.contentDocument.body.textContent;
+        frame.remove();
+        proc.kill();
+        return text;
+      });
+      assert.equal(text, 'POST /sign who=Ada');
+    },
+  },
+  {
+    name: 'curl reaches a host without CORS through the proxy',
+    async fn(page) {
+      const r = await sh(page, 'curl -s https://repo1.maven.org/maven2/junit/junit/maven-metadata.xml');
+      assert.equal(r.code, 0, r.out);
+      assert.match(r.out, /<artifactId>junit<\/artifactId>/);
+    },
+  },
+  {
     name: 'outbound HTTPS via proxy (fetch + https.get)',
     timeout: 30000,
     async fn(page) {

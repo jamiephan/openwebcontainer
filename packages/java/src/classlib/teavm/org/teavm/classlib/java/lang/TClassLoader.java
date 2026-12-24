@@ -17,9 +17,7 @@
  */
 package org.teavm.classlib.java.lang;
 
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileNotFoundException;
+import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 
 public abstract class TClassLoader extends TObject {
@@ -42,19 +40,15 @@ public abstract class TClassLoader extends TObject {
         return systemClassLoader;
     }
 
+    // OWC: added. Finds the classes that are part of the program, like Class.forName().
+    public Class<?> loadClass(String name) throws ClassNotFoundException {
+        return Class.forName(name);
+    }
+
     public InputStream getResourceAsStream(String name) {
-        // OWC: resources are files on the class path (directories only, not jars).
-        for (String entry : System.getProperty("java.class.path").split(":")) {
-            File file = new File(entry.isEmpty() ? "." : entry, name);
-            if (file.isFile()) {
-                try {
-                    return new FileInputStream(file);
-                } catch (FileNotFoundException e) {
-                    return null;
-                }
-            }
-        }
-        return null;
+        // OWC: the compiler replaces this by the same call of WasmGCResources.
+        byte[] file = owc.rt.Host.resource(name);
+        return file == null ? null : new ByteArrayInputStream(file);
     }
 
     public static InputStream getSystemResourceAsStream(String name) {

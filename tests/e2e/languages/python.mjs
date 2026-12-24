@@ -299,6 +299,106 @@ except urllib.error.HTTPError as e: print(e.code)
     },
   },
   {
+    name: 'key derivation and time zones',
+    timeout: 60000,
+    async fn(page) {
+      // Expected values: RFC 6070 and RFC 7914, and a hash that only the fallback handles
+      const out = await py(page, `
+import hashlib
+from datetime import datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
+print(hashlib.pbkdf2_hmac("sha1", b"password", b"salt", 4096).hex())
+print(hashlib.scrypt(b"password", salt=b"NaCl", n=1024, r=8, p=16).hex()[:32])
+print(hashlib.pbkdf2_hmac("sha3_256", b"x", b"y", 1000, 20).hex())
+print(datetime(2026, 7, 1, tzinfo=ZoneInfo("Europe/Vienna")).isoformat(), len(available_timezones()) > 400)
+try: ZoneInfo("No/Zone")
+except ZoneInfoNotFoundError: print("not found")
+`);
+      assert.deepEqual(out.trim().split('\n'), [
+        '4b007901b765489abead49d926f721d065a429c1',
+        'fdbabe1c9d3472007856e7190d01e9fe',
+        '6c5acb993c6ff1e873f4ab4208e5fb241bf18d2a',
+        '2026-07-01T00:00:00+02:00 True',
+        'not found',
+      ]);
+    },
+  },
+  {
+    name: 'template: Django: forms, sessions, admin, reloader',
+    timeout: 180000,
+    async fn(page) {
+      const dir = '/home/project/tpl-django';
+      await mount(page, template('django'), dir);
+      await install(page, '-r tpl-django/requirements.txt');
+      await withServer(page, 'cd tpl-django && python manage.py migrate && python manage.py runserver', 8000, async (url) => {
+        const form = (path, fields) =>
+          page.evaluate(
+            async ([url, fields]) => {
+              const text = await (await fetch(url)).text();
+              const token = /name="csrfmiddlewaretoken" value="(\w+)"/.exec(text)[1];
+              const r = await fetch(url, { method: 'POST', body: new URLSearchParams({ csrfmiddlewaretoken: token, ...fields }) });
+              return { status: r.status, text: await r.text() };
+            },
+            [url + path, fields],
+          );
+        assert.match(await rendered(page, url, 'Night train'), /221\.65/);
+        const added = await form('', { description: 'Coffee beans', amount: '12.5', category: 'food', date: '2026-01-02' });
+        assert.match(added.text, /Added Coffee beans\.[\s\S]*234\.15/);
+        const forged = await get(page, url, { method: 'POST', body: '' });
+        assert.equal(forged.status, 403);
+
+        const user = await sh(page, `cd tpl-django && DJANGO_SUPERUSER_PASSWORD=pw python manage.py createsuperuser --noinput --username admin --email a@example.com`);
+        assert.equal(user.code, 0, user.out);
+        assert.match((await form('admin/login/?next=/admin/', { username: 'admin', password: 'pw' })).text, /Site administration/);
+        assert.match((await get(page, `${url}admin/expenses/expense/`)).text, /Coffee beans/);
+
+        // A syntax error stops the server; fixing it starts it again.
+        await sh(page, `cd tpl-django && cp config/urls.py ok.txt && echo 'x = (' >> config/urls.py`);
+        const waitFor = async (what) => {
+          for (let i = 0; i < 60 && !(await what()); i++) await new Promise((r) => setTimeout(r, 500));
+          assert.ok(await what());
+        };
+        await waitFor(() => page.evaluate(() => window.__srv.out.includes('was never closed')));
+        await sh(page, 'cd tpl-django && cp ok.txt config/urls.py');
+        await waitFor(async () => (await get(page, url)).status === 200);
+        const tests = await sh(page, 'cd tpl-django && python manage.py test');
+        assert.equal(tests.code, 0, tests.out);
+      });
+    },
+  },
+  {
+    name: 'template: Streamlit: widgets rerun the script',
+    timeout: 240000,
+    async fn(page) {
+      await mount(page, template('streamlit'), '/home/project/tpl-streamlit');
+      await install(page, '-r tpl-streamlit/requirements.txt');
+      await withServer(page, 'cd tpl-streamlit && streamlit run app.py', 8501, async (url) => {
+        const result = await page.evaluate(async (url) => {
+          const frame = document.body.appendChild(Object.assign(document.createElement('iframe'), { src: url, width: 1200, height: 900 }));
+          const until = async (find) => {
+            for (let i = 0; i < 600; i++) {
+              const found = frame.contentDocument?.body && find(frame.contentDocument);
+              if (found) return found;
+              await new Promise((r) => setTimeout(r, 100));
+            }
+            throw new Error(`timeout: ${find}\n${frame.contentDocument?.body?.innerText}`);
+          };
+          const metric = (d) => d.querySelector('[data-testid=stMetricValue]')?.innerText.trim();
+          await until((d) => metric(d) === '333' && d.querySelector('[data-testid=stVegaLiteChart]'));
+          (await until((d) => d.querySelector('[data-testid=stExpander] summary'))).click();
+          const input = await until((d) => d.querySelector('[data-testid=stMultiSelect] input'));
+          input.focus();
+          input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', keyCode: 8, bubbles: true }));
+          await until((d) => metric(d) && metric(d) !== '333');
+          const value = metric(frame.contentDocument);
+          frame.remove();
+          return value;
+        }, url);
+        assert.equal(result, '214'); // without the last species, Gentoo
+      });
+    },
+  },
+  {
     name: 'template: plain Python',
     timeout: 60000,
     async fn(page) {

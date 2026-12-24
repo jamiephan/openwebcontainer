@@ -149,6 +149,14 @@ public final class Host {
     @Import(module = "owc", name = "httpDate")
     private static native JSObject httpDate0();
 
+    @Import(module = "owc", name = "resource")
+    private static native JSObject resource0(JSObject name);
+
+    /** Contents of a file on the class path, or null. */
+    public static byte[] resource(String name) {
+        return bytes(resource0(js(name)));
+    }
+
     static JSObject js(String s) {
         return s == null ? null : JSString.valueOf(s);
     }

@@ -1,0 +1,11 @@
+[browser]
+gatherUsageStats = false
+# Otherwise Streamlit asks a web service for your public address, to print it.
+serverAddress = "localhost"
+
+[server]
+# Don't ask for an email address on the first start.
+headless = true
+
+[theme]
+primaryColor = "#257de0"

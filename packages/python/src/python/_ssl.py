@@ -109,8 +109,8 @@ class _SocketConnection(_Connection):
         self._sock = sock
 
     def _hello(self):
-        import _owc_host
-        if not _owc_host.isRemote(self._sock.fileno()):
+        from _owc import host
+        if not host.isRemote(self._sock.fileno()):
             raise SSLError(1, _NOT_LOCAL)
         self._send(_HELLO)
 
