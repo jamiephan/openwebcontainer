@@ -1,7 +1,7 @@
 // node:sqlite in the container: the page sends SQL to a small Node script over stdin and renders
 // the JSON it prints. The database is a file (shop.db) in the container's file system, so every
 // query sees the changes of the previous ones.
-import { WebContainer } from 'openwebcontainer';
+import { WebContainer } from '@openwebcontainer/nodejs';
 
 const $ = (id) => document.getElementById(id);
 const log = (text, cls = '') => $('log').append(Object.assign(document.createElement('span'), { className: cls, textContent: text }));

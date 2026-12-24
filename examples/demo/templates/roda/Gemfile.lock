@@ -1,0 +1,33 @@
+GEM
+  remote: https://rubygems.org/
+  specs:
+    erubi (1.13.1)
+    rack (3.2.9)
+    rackup (2.3.1)
+      rack (>= 3)
+    roda (3.111.0)
+      rack
+    tilt (2.10.0)
+    webrick (1.9.2)
+
+PLATFORMS
+  ruby
+  wasm32-wasi
+
+DEPENDENCIES
+  erubi
+  rackup
+  roda
+  tilt
+  webrick
+
+CHECKSUMS
+  erubi (1.13.1) sha256=a082103b0885dbc5ecf1172fede897f9ebdb745a4b97a5e8dc63953db1ee4ad9
+  rack (3.2.9) sha256=8235c1d08f0c461bedcff4413bbeba888173e5b09e1332ae951c98f0ee460dcc
+  rackup (2.3.1) sha256=6c79c26753778e90983761d677a48937ee3192b3ffef6bc963c0950f94688868
+  roda (3.111.0) sha256=15b3c48e52d563b1ab621cab314231be3b5dcb39afc87a718481ec18bd2b200e
+  tilt (2.10.0) sha256=b8c832e193e7e1c70a05d1c7154702499982d383c510c89d53127be468bba4f7
+  webrick (1.9.2) sha256=beb4a15fc474defed24a3bda4ffd88a490d517c9e4e6118c3edce59e45864131
+
+BUNDLED WITH
+  4.0.3

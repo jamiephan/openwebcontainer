@@ -1,7 +1,7 @@
 // CPU-bound work on several cores: each `worker_threads` Worker in the container is a real Web
 // Worker, so they run in parallel. The same job runs with 1, 2 and 4 threads (and as many as the
 // machine has), and the page charts the wall-clock times.
-import { WebContainer } from 'openwebcontainer';
+import { WebContainer } from '@openwebcontainer/nodejs';
 
 const $ = (id) => document.getElementById(id);
 const log = (text, cls = '') => $('log').append(Object.assign(document.createElement('span'), { className: cls, textContent: text }));

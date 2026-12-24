@@ -1,0 +1,60 @@
+{
+  "name": "@openwebcontainer/php",
+  "version": "0.5.0",
+  "description": "Run PHP in the browser with OpenWebContainer: PHP",
+  "keywords": [
+    "webcontainer",
+    "browser",
+    "wasm",
+    "sandbox",
+    "php"
+  ],
+  "homepage": "https://github.com/jamiephan/openwebcontainer/tree/main/packages/php#readme",
+  "bugs": {
+    "url": "https://github.com/jamiephan/openwebcontainer/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jamiephan/openwebcontainer.git",
+    "directory": "packages/php"
+  },
+  "license": "(MIT AND Apache-2.0 AND PHP-3.01)",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./dist/*": "./dist/*",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "peerDependencies": {
+    "@openwebcontainer/nodejs": "0.5.0"
+  },
+  "devDependencies": {
+    "php-cgi-wasm": "0.2.0",
+    "php-cli-wasm": "0.2.0",
+    "php-wasm-mbstring": "0.2.0",
+    "php-wasm-sqlite": "0.2.0",
+    "php-wasm-libxml": "0.2.0",
+    "php-wasm-dom": "0.2.0",
+    "php-wasm-xml": "0.2.0",
+    "php-wasm-simplexml": "0.2.0",
+    "php-wasm-phar": "0.2.0",
+    "php-wasm-openssl": "0.2.0",
+    "php-wasm-zlib": "0.2.0",
+    "php-wasm-xmlreader": "0.2.0",
+    "php-wasm-xmlwriter": "0.2.0",
+    "php-wasm-libzip": "0.2.0"
+  }
+}

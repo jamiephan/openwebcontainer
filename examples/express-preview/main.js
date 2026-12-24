@@ -1,6 +1,6 @@
 // npm install + a real HTTP server: the `server-ready` event gives a URL (served by the Service
 // Worker) that works in an iframe, a new tab, or with fetch().
-import { WebContainer } from 'openwebcontainer';
+import { WebContainer } from '@openwebcontainer/nodejs';
 
 const $ = (id) => document.getElementById(id);
 const log = (text, cls = '') => $('log').append(Object.assign(document.createElement('span'), { className: cls, textContent: text }));

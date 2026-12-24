@@ -9,12 +9,14 @@
 use super::{Chan, Kernel, Pid};
 use crate::errno::{Errno, SysResult};
 use serde_json::json;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Owner {
     /// A worker process' thread (`Chan` 0 = main thread, otherwise a worker_threads thread).
     Worker(Pid, Chan),
+    /// Like `Worker`, but buffered in `Net::natives` until the runtime asks (see `blocking.rs`).
+    Blocking(Pid, Chan),
     /// Kernel-side HTTP client serving preview request `req`.
     Bridge(u32),
     /// Kernel-native client (e.g. `curl` builtin), buffered in `Net::natives`.
@@ -25,8 +27,8 @@ pub enum Owner {
 
 #[derive(Default)]
 pub struct NativeSock {
-    buf: Vec<u8>,
-    closed: bool,
+    pub(super) buf: Vec<u8>,
+    pub(super) closed: bool,
     waker: Option<std::task::Waker>,
 }
 
@@ -43,7 +45,10 @@ pub struct Net {
     pub unix: HashMap<String, (Pid, Chan)>,
     socks: HashMap<u32, SockEnd>,
     bridges: HashMap<u32, Bridge>,
-    natives: HashMap<u32, NativeSock>,
+    pub(super) natives: HashMap<u32, NativeSock>,
+    /// Connections (socket id, client port) waiting for a blocking `accept()`, per listening port.
+    pub(super) accept_queues: HashMap<u16, VecDeque<(u32, u16)>>,
+    pub(super) blocking_wakers: Vec<std::task::Waker>,
     next_sock: u32,
     next_ephemeral: u16,
 }
@@ -74,6 +79,7 @@ impl Net {
         }
         let ports: Vec<u16> = self.listeners.iter().filter(|(_, o)| mine(o)).map(|(port, _)| *port).collect();
         for p in &ports {
+            self.accept_queues.remove(p);
             self.listeners.remove(p);
         }
         (ports, paths)
@@ -317,6 +323,11 @@ impl Kernel {
             let mut net = self.0.net.borrow_mut();
             if net.listeners.get(&port).is_some_and(|o| o.0 == pid) {
                 net.listeners.remove(&port);
+                let queued = net.accept_queues.remove(&port).unwrap_or_default();
+                drop(net);
+                for (sock, _) in queued {
+                    self.blocking_close(sock);
+                }
                 true
             } else {
                 false
@@ -334,7 +345,32 @@ impl Kernel {
     /// Connect to a virtual port. Returns the connecting side's socket id.
     pub fn net_connect(&self, owner: Owner, port: u16) -> SysResult<u32> {
         let listener = *self.0.net.borrow().listeners.get(&port).ok_or(Errno::ECONNREFUSED)?;
+        let queued = self.0.net.borrow().accept_queues.contains_key(&port);
+        if queued {
+            return Ok(self.net_pair_queued(owner, listener, port));
+        }
         Ok(self.net_pair(owner, listener, json!({ "port": port })))
+    }
+
+    /// Create a connected socket pair and queue the accepting side for a blocking `accept()`.
+    fn net_pair_queued(&self, owner: Owner, listener: (Pid, Chan), port: u16) -> u32 {
+        let a = {
+            let mut net = self.0.net.borrow_mut();
+            let a = net.alloc_sock();
+            let b = net.alloc_sock();
+            net.socks.insert(a, SockEnd { owner, peer: b });
+            net.socks.insert(b, SockEnd { owner: Owner::Blocking(listener.0, listener.1), peer: a });
+            net.natives.insert(b, NativeSock::default());
+            let client_port = net.ephemeral();
+            net.accept_queues.entry(port).or_default().push_back((b, client_port));
+            a
+        };
+        self.wake_blocking();
+        a
+    }
+
+    pub(super) fn net_is_open(&self, sock: u32) -> bool {
+        self.0.net.borrow().socks.contains_key(&sock)
     }
 
     /// Create a connected socket pair and announce the accepting side to `listener`.
@@ -420,6 +456,15 @@ impl Kernel {
                 Delivery::Data(d) => self.0.host.sock_data(to, &d),
                 Delivery::End | Delivery::Close => self.0.host.sock_closed(to),
             },
+            Owner::Blocking(..) => {
+                if let Some(ns) = self.0.net.borrow_mut().natives.get_mut(&to) {
+                    match what {
+                        Delivery::Data(d) => ns.buf.extend(d),
+                        Delivery::End | Delivery::Close => ns.closed = true,
+                    }
+                }
+                self.wake_blocking();
+            }
             Owner::Native(_) => {
                 let mut net = self.0.net.borrow_mut();
                 if let Some(ns) = net.natives.get_mut(&to) {
@@ -473,11 +518,11 @@ impl Kernel {
             .borrow()
             .socks
             .iter()
-            .filter(|(_, s)| matches!(s.owner, Owner::Worker(p, c) if p == pid && chan.is_none_or(|x| x == c)))
+            .filter(|(_, s)| matches!(s.owner, Owner::Worker(p, c) | Owner::Blocking(p, c) if p == pid && chan.is_none_or(|x| x == c)))
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
-            self.net_close(id);
+            self.blocking_close(id);
         }
     }
 

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 
 const examples = {
   'hello-node': {},
+  languages: { timeout: 180000 },
   'express-preview': { timeout: 180000 },
   filesystem: {},
   processes: {},

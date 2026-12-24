@@ -1,0 +1,81 @@
+:root {
+  color-scheme: light dark;
+  --accent: light-dark(#0b7285, #66d9e8);
+  --line: light-dark(#d5dde0, #3b4649);
+  font: 16px/1.5 system-ui, sans-serif;
+}
+
+main {
+  max-width: 30rem;
+  margin: 12vh auto;
+  padding: 0 1rem;
+}
+
+h1 {
+  margin: 0;
+  font-size: 2rem;
+}
+
+ul {
+  margin: 1.5rem 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+li {
+  border-bottom: 1px solid var(--line);
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+.task {
+  width: 100%;
+  padding: 0.7rem 0.25rem;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.task::before {
+  content: '○';
+  margin-right: 0.75rem;
+  color: var(--accent);
+}
+
+.task.done {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+
+.task.done::before {
+  content: '●';
+}
+
+.add {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.add input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: none;
+}
+
+.add button {
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.4rem;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+}

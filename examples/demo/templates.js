@@ -1,16 +1,30 @@
 // Starter projects for the demo. Each template is a real project in templates/<key>/. The
 // framework starters are what each framework's own scaffolding CLI generates, kept as close
 // to upstream as the container allows (see "changes" below):
+//   language       — key of `languages` below (default nodejs); the picker shows one language at a time
 //   label / group  — shown in the template picker (grouped into <optgroup>s)
 //   source         — where the files come from (shown as the option's tooltip)
 //   open           — file opened in the editor
 //   command        — typed into the first terminal after mounting
 //   server         — false when the command starts no web server (the preview says so)
 //   test           — used by tests/e2e/templates.mjs: { port, expect } where `expect` is text the
-//                    rendered preview must contain
+//                    rendered preview must contain; without a port, the command must exit with 0
+//                    and print it
 // The build (scripts/build.mjs) packs every templates/<key>/ directory into
 // dist/web/templates/<key>.json; `fetchTemplate()` turns that back into a FileSystemTree.
 // Files stored as `_gitignore` are mounted as `.gitignore` so they don't affect this repository.
+
+/** The demo's languages, in picker order. `hint` lists commands to try in the terminal. */
+export const languages = {
+  nodejs: { label: 'Node.js', hint: ['ls', 'npm i', 'node', 'cmd &'] },
+  python: { label: 'Python', hint: ['python', 'pip install rich', 'python -m http.server'] },
+  ruby: { label: 'Ruby', hint: ['ruby -v', "ruby -e 'puts 1 + 1'", 'gem list'] },
+  php: { label: 'PHP', hint: ['php -v', "php -r 'echo PHP_OS;'", 'php -S localhost:8000'] },
+  java: { label: 'Java', hint: ['java Main.java', 'javac Main.java', 'java -version'] },
+};
+
+/** Language of a template (key of `languages`). */
+export const languageOf = (key) => templates[key].language ?? 'nodejs';
 
 export const templates = {
   // ------------------------------------------------------------------ full-stack
@@ -359,6 +373,208 @@ export const templates = {
     group: 'Node.js',
     open: 'index.mjs',
     command: 'node index.mjs',
+    server: false,
+  },
+
+  // ------------------------------------------------------------------ Python
+  django: {
+    language: 'python',
+    label: 'Django',
+    group: 'Python',
+    open: 'expenses/views.py',
+    command: 'pip install -r requirements.txt && python manage.py migrate && python manage.py runserver',
+    test: { port: 8000, expect: 'Night train to Vienna' },
+  },
+  flask: {
+    language: 'python',
+    label: 'Flask',
+    group: 'Python',
+    open: 'app.py',
+    command: 'pip install -r requirements.txt && python app.py',
+    test: { port: 5000, expect: 'Hello from Flask' },
+  },
+  fastapi: {
+    language: 'python',
+    label: 'FastAPI',
+    group: 'Python',
+    open: 'main.py',
+    command: 'pip install -r requirements.txt && uvicorn main:app --port 8000',
+    test: { port: 8000, expect: 'Plant shelf' },
+  },
+  streamlit: {
+    language: 'python',
+    label: 'Streamlit',
+    group: 'Python',
+    open: 'app.py',
+    command: 'pip install -r requirements.txt && streamlit run app.py',
+    test: { port: 8501, expect: 'Palmer penguins' },
+  },
+  matplotlib: {
+    language: 'python',
+    label: 'pandas + Matplotlib',
+    group: 'Python',
+    open: 'analyze.py',
+    command: 'pip install -r requirements.txt && python analyze.py && python -m http.server -d site',
+    test: { port: 8000, expect: 'Mauna Loa' },
+  },
+  pytest: {
+    language: 'python',
+    label: 'pytest',
+    group: 'Python',
+    open: 'tests/test_cart.py',
+    command: 'pip install -r requirements.txt && pytest',
+    server: false,
+    test: { expect: '11 passed' },
+  },
+  python: {
+    language: 'python',
+    label: 'Plain Python',
+    group: 'Python',
+    open: 'main.py',
+    command: 'python main.py',
+    server: false,
+    test: { expect: '8 books' },
+  },
+
+  // ------------------------------------------------------------------ Ruby
+  sinatra: {
+    language: 'ruby',
+    label: 'Sinatra',
+    group: 'Ruby',
+    open: 'app.rb',
+    command: 'bundle install && bundle exec ruby app.rb',
+    test: { port: 4567, expect: 'Hello from Sinatra' },
+  },
+  roda: {
+    language: 'ruby',
+    label: 'Roda',
+    group: 'Ruby',
+    open: 'app.rb',
+    command: 'bundle install && bundle exec rackup -p 9292',
+    test: { port: 9292, expect: 'Roda todos' },
+  },
+  rack: {
+    language: 'ruby',
+    label: 'Rack',
+    group: 'Ruby',
+    open: 'app.rb',
+    command: 'bundle install && bundle exec rackup -p 9292',
+    test: { port: 9292, expect: 'Rack guestbook' },
+  },
+  rspec: {
+    language: 'ruby',
+    label: 'RSpec',
+    group: 'Ruby',
+    open: 'spec/shopping_cart_spec.rb',
+    command: 'bundle install && bundle exec rspec',
+    server: false,
+    test: { expect: '5 examples, 0 failures' },
+  },
+  ruby: {
+    language: 'ruby',
+    label: 'Plain Ruby',
+    group: 'Ruby',
+    open: 'main.rb',
+    command: 'ruby main.rb',
+    server: false,
+    test: { expect: 'Total value: 84.50' },
+  },
+
+  // ------------------------------------------------------------------ PHP
+  laravel: {
+    language: 'php',
+    label: 'Laravel',
+    group: 'PHP',
+    source: 'composer create-project laravel/laravel',
+    open: 'routes/web.php',
+    command: 'composer install && php artisan serve',
+    test: { port: 8000, expect: 'No notes yet.' },
+  },
+  symfony: {
+    language: 'php',
+    label: 'Symfony',
+    group: 'PHP',
+    source: 'composer create-project symfony/skeleton',
+    open: 'src/Controller/TodoController.php',
+    command: 'composer install && php -S 0.0.0.0:8000 -t public',
+    test: { port: 8000, expect: 'Nothing to do yet.' },
+  },
+  wordpress: {
+    language: 'php',
+    label: 'WordPress',
+    group: 'PHP',
+    source: 'composer require roots/wordpress',
+    open: 'wp-config.php',
+    command: 'composer install && php -S 0.0.0.0:8000 -t wordpress',
+    test: { port: 8000, expect: 'Hello world!' },
+  },
+  php: {
+    language: 'php',
+    label: 'PHP + SQLite',
+    group: 'PHP',
+    open: 'index.php',
+    command: 'php -S localhost:8000',
+    test: { port: 8000, expect: 'Guestbook' },
+  },
+  slim: {
+    language: 'php',
+    label: 'Slim',
+    group: 'PHP',
+    source: 'composer require slim/slim slim/psr7',
+    open: 'public/index.php',
+    command: 'composer install && php -S 0.0.0.0:8000 -t public',
+    test: { port: 8000, expect: 'Hello, world!' },
+  },
+  phpunit: {
+    language: 'php',
+    label: 'PHPUnit',
+    group: 'PHP',
+    source: 'composer require --dev phpunit/phpunit',
+    open: 'tests/CartTest.php',
+    command: 'composer install && vendor/bin/phpunit',
+    server: false,
+    test: { expect: 'OK (6 tests' },
+  },
+
+  // ------------------------------------------------------------------ Java
+  'java-http': {
+    language: 'java',
+    label: 'Java HttpServer',
+    group: 'Java',
+    open: 'Main.java',
+    command: 'java Main.java',
+    test: { port: 8080, expect: 'Hello from Java' },
+  },
+  'java-rest': {
+    language: 'java',
+    label: 'Java JSON API',
+    group: 'Java',
+    open: 'Main.java',
+    command: 'java Libs.java && java -cp "lib/*" Main.java',
+    test: { port: 8080, expect: 'Bookshelf' },
+  },
+  'java-chat': {
+    language: 'java',
+    label: 'Java chat (SSE)',
+    group: 'Java',
+    open: 'Main.java',
+    command: 'java Main.java',
+    test: { port: 8080, expect: 'Java chat room' },
+  },
+  'java-markdown': {
+    language: 'java',
+    label: 'Java Markdown site',
+    group: 'Java',
+    open: 'content/index.md',
+    command: 'java Libs.java && java -cp "lib/*" Main.java',
+    test: { port: 8080, expect: 'Field notes' },
+  },
+  java: {
+    language: 'java',
+    label: 'Plain Java',
+    group: 'Java',
+    open: 'Main.java',
+    command: 'java Main.java',
     server: false,
   },
 };

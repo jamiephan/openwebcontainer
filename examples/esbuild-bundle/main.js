@@ -1,7 +1,7 @@
 // A build step in the browser: install esbuild from npm, bundle a small app (npm dependency
 // included, tree-shaken and minified), then load the output from the container's file system into
 // an iframe. The app's files are the tabs next to this one.
-import { WebContainer } from 'openwebcontainer';
+import { WebContainer } from '@openwebcontainer/nodejs';
 
 const $ = (id) => document.getElementById(id);
 const log = (text, cls = '') => $('log').append(Object.assign(document.createElement('span'), { className: cls, textContent: text }));

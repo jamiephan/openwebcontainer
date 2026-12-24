@@ -1,0 +1,20 @@
+[
+  {
+    "id": 1,
+    "title": "Effective Java",
+    "author": "Joshua Bloch",
+    "read": true
+  },
+  {
+    "id": 2,
+    "title": "Clean Code",
+    "author": "Robert C. Martin",
+    "read": false
+  },
+  {
+    "id": 3,
+    "title": "Refactoring",
+    "author": "Martin Fowler",
+    "read": false
+  }
+]

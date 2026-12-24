@@ -1,7 +1,7 @@
 // A code playground: write JavaScript in the page, run it with `node`, stream its output, type
 // into its stdin, and stop it. Each run writes the editor's contents to a file and spawns a new
 // process; Stop sends SIGTERM.
-import { WebContainer } from 'openwebcontainer';
+import { WebContainer } from '@openwebcontainer/nodejs';
 
 const $ = (id) => document.getElementById(id);
 const log = (text, cls = '') => {

@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Roda on OpenWebContainer</title>
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <main>
+      <nav><a href="./">Todos</a> <a href="about">About</a></nav>
+      <%== yield %>
+      <footer>Roda <%= Roda::RodaVersion %> on Ruby <%= RUBY_VERSION %></footer>
+    </main>
+  </body>
+</html>

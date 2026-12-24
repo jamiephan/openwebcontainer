@@ -1,7 +1,7 @@
 // TypeScript without a build step: Node runs .ts files directly by stripping their types, and the
 // real TypeScript compiler (installed from npm) type-checks them. The project's files are the
 // tabs next to this one; the page mounts them into the container.
-import { WebContainer } from 'openwebcontainer';
+import { WebContainer } from '@openwebcontainer/nodejs';
 
 const $ = (id) => document.getElementById(id);
 const log = (text, cls = '') => $('log').append(Object.assign(document.createElement('span'), { className: cls, textContent: text }));

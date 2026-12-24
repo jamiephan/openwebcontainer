@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Flask tasks</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  </head>
+  <body>
+    <main>
+      <h1>Hello from Flask</h1>
+      <p>{{ tasks | selectattr("done") | list | length }} of {{ tasks | length }} tasks done.</p>
+      <ul>
+        {% for task in tasks %}
+        <li>
+          <form method="post" action="tasks/{{ loop.index0 }}/toggle">
+            <button class="task{{ ' done' if task.done }}">{{ task.text }}</button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+      <form method="post" action="tasks" class="add">
+        <input name="text" placeholder="New task" aria-label="New task" required>
+        <button>Add</button>
+      </form>
+    </main>
+  </body>
+</html>

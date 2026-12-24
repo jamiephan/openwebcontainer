@@ -1,7 +1,7 @@
 // Move files between the user's computer and the container: pick or drop files (or a whole
 // folder) to mount them, process them with a command, and download single files or the whole
 // folder as a .tar.gz made by `tar` in the container.
-import { WebContainer } from 'openwebcontainer';
+import { WebContainer } from '@openwebcontainer/nodejs';
 
 const $ = (id) => document.getElementById(id);
 const log = (text, cls = '') => $('log').append(Object.assign(document.createElement('span'), { className: cls, textContent: text }));

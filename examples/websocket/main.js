@@ -1,7 +1,7 @@
 // WebSockets to a server in the container: `ws` runs on port 3000, and the two iframes below are
 // two clients of the same preview URL. A preview page's WebSocket to its own origin is tunnelled
 // through the Service Worker to the container's virtual network.
-import { WebContainer } from 'openwebcontainer';
+import { WebContainer } from '@openwebcontainer/nodejs';
 
 const $ = (id) => document.getElementById(id);
 const log = (text, cls = '') => $('log').append(Object.assign(document.createElement('span'), { className: cls, textContent: text }));

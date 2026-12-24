@@ -10,6 +10,7 @@
 //! * **native processes** — programs implemented in Rust inside the kernel (the shell, npm,
 //!   coreutils). They are async tasks with their own pid and stdio.
 
+pub mod blocking;
 pub mod host;
 pub mod io;
 pub mod net;
@@ -455,6 +456,11 @@ impl Kernel {
         pid
     }
 
+    fn find_on_path(&self, cmd: &str, cwd: &str, env: &Env) -> Option<String> {
+        let dirs = env.get("PATH")?.split(':').filter(|d| !d.is_empty());
+        dirs.map(|dir| path::join(&path::resolve(cwd, dir), cmd)).find(|p| self.vfs().is_file(p))
+    }
+
     /// Figure out how to run `argv[0]`.
     pub fn resolve_command(&self, argv: &mut Vec<String>, cwd: &str, env: &Env) -> SysResult<Exec> {
         let cmd = argv.first().cloned().ok_or(Errno::EINVAL)?;
@@ -466,16 +472,7 @@ impl Kernel {
                 return Err(Errno::ENOENT);
             }
         } else {
-            let path_var = env.get("PATH").cloned().unwrap_or_default();
-            let mut found = None;
-            for dir in path_var.split(':').filter(|d| !d.is_empty()) {
-                let p = path::join(&path::resolve(cwd, dir), &cmd);
-                if self.vfs().is_file(&p) {
-                    found = Some(p);
-                    break;
-                }
-            }
-            found
+            self.find_on_path(&cmd, cwd, env)
         };
         let Some(file) = file else {
             // Fallback to builtins even if PATH was customised.
@@ -513,6 +510,21 @@ impl Kernel {
                 argv[0] = file;
                 argv.insert(0, "node".into());
                 return Ok(Exec::Node);
+            }
+            // Any other interpreter installed on PATH (python3, ruby, php, …), itself a script or program.
+            if !matches!(prog, "" | "sh" | "bash" | "jsh" | "zsh" | "dash") {
+                let args = words.iter().skip_while(|w| w.rsplit('/').next() != Some(prog)).skip(1);
+                let mut script = vec![prog.to_string()];
+                script.extend(args.map(|w| w.to_string()));
+                script.push(file.clone());
+                script.extend(argv.iter().skip(1).cloned());
+                // Looked up on PATH even when the shebang has an absolute path: scripts name the
+                // location other systems install the interpreter in.
+                if self.find_on_path(prog, cwd, env).is_some_and(|p| p != file) {
+                    let exec = self.resolve_command(&mut script, cwd, env)?;
+                    *argv = script;
+                    return Ok(exec);
+                }
             }
             if matches!(prog, "sh" | "bash" | "jsh" | "zsh" | "dash") {
                 argv[0] = file;

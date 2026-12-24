@@ -7,7 +7,7 @@ const CODICONS = {
   file: 0xea7b, folder: 0xea83, 'file-binary': 0xeae8, trash: 0xea81, edit: 0xea73, download: 0xec74,
   'go-to-file': 0xea94, github: 0xea84, package: 0xeb29, lock: 0xea75, json: 0xeb0f, markdown: 0xeb1d,
   code: 0xeac4, 'symbol-color': 0xeb5c, 'file-media': 0xeaea, 'source-control': 0xea68, key: 0xeb11,
-  gear: 0xeaf8, terminal: 0xea85, 'file-text': 0xec5e, law: 0xeb12, 'file-zip': 0xeaef, 'file-pdf': 0xeaeb,
+  database: 0xeace, gear: 0xeaf8, terminal: 0xea85, 'file-text': 0xec5e, law: 0xeb12, 'file-zip': 0xeaef, 'file-pdf': 0xeaeb,
   close: 0xea76, 'circle-filled': 0xea71, save: 0xeb4b, 'word-wrap': 0xeb80, sync: 0xea77, 'sync-ignored': 0xeb9f,
   files: 0xeaf0, globe: 0xeb01, 'link-external': 0xeb14, 'debug-restart': 0xead2, search: 0xea6d, keyboard: 0xea65,
 };
@@ -16,6 +16,8 @@ const CODICONS = {
 // patterns, patterns over extensions.
 const FILE_NAMES = {
   'package.json': ['package', '#e05d44'],
+  'requirements.txt': ['package', '#3572a5'], 'pyproject.toml': ['package', '#3572a5'], gemfile: ['package', '#cc342d'], 'gemfile.lock': ['lock', '#8b95a3'],
+  'composer.json': ['package', '#777bb3'], 'composer.lock': ['lock', '#8b95a3'],
   'package-lock.json': ['lock', '#8b95a3'], 'yarn.lock': ['lock', '#8b95a3'], 'pnpm-lock.yaml': ['lock', '#8b95a3'], 'bun.lock': ['lock', '#8b95a3'],
   '.gitignore': ['source-control', '#f1502f'], _gitignore: ['source-control', '#f1502f'], '.gitattributes': ['source-control', '#f1502f'],
   '.npmrc': ['gear', '#e05d44'], '.editorconfig': ['gear', '#8b95a3'], dockerfile: ['gear', '#2496ed'],
@@ -44,7 +46,8 @@ const FILE_EXTS = {
   txt: ['file-text', '#8b95a3'], log: ['file-text', '#8b95a3'],
   zip: ['file-zip', '#8b95a3'], gz: ['file-zip', '#8b95a3'], tgz: ['file-zip', '#8b95a3'], tar: ['file-zip', '#8b95a3'],
   pdf: ['file-pdf', '#e05d44'], wasm: ['file-binary', '#654ff0'],
-  py: ['PY', '#3572a5'], rs: ['RS', '#dea584'], go: ['GO', '#00add8'],
+  py: ['PY', '#3572a5'], rb: ['RB', '#cc342d'], ru: ['RB', '#cc342d'], erb: ['code', '#cc342d'], php: ['PHP', '#777bb3'],
+  java: ['J', '#e76f00'], class: ['file-binary', '#e76f00'], jar: ['file-zip', '#e76f00'], sqlite: ['database', '#8b95a3'], db: ['database', '#8b95a3'], rs: ['RS', '#dea584'], go: ['GO', '#00add8'],
 };
 
 /** Icon element for a file (by name), coloured by type; falls back to the generic file glyph. */

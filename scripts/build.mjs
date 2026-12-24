@@ -1,14 +1,17 @@
-// Build OpenWebContainer: wasm (via wasm-pack) + JS bundles (via esbuild) + demo site.
+// Build every package, then the demo site:
+//   packages/nodejs    wasm (via wasm-pack) + JS bundles (via esbuild)
+//   packages/<lang>    whatever its build.mjs does (see scripts/languages.mjs)
 //   node scripts/build.mjs [--skip-wasm] [--dev]
 import { build } from 'esbuild';
 import { execSync } from 'node:child_process';
 import { cpSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { packAll } from './pack-templates.mjs';
+import { buildLanguages, commonOptions, publishLanguages, workspaceImports } from './languages.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const pkg = path.join(root, 'packages/openwebcontainer');
+const pkg = path.join(root, 'packages/nodejs');
 const dist = path.join(pkg, 'dist');
 const web = path.join(root, 'dist/web');
 const args = process.argv.slice(2);
@@ -16,23 +19,13 @@ const dev = args.includes('--dev');
 
 if (!args.includes('--skip-wasm')) {
   console.log('▶ wasm-pack build (owc-wasm)');
-  execSync(`wasm-pack build crates/owc-wasm --target web --out-dir ../../packages/openwebcontainer/wasm ${dev ? '--dev' : '--release'} --no-pack`, { cwd: root, stdio: 'inherit' });
+  execSync(`wasm-pack build crates/owc-wasm --target web --out-dir ../../packages/nodejs/wasm ${dev ? '--dev' : '--release'} --no-pack`, { cwd: root, stdio: 'inherit' });
 }
 
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist, { recursive: true });
 
-const common = {
-  bundle: true,
-  platform: 'browser',
-  target: 'es2022',
-  sourcemap: dev ? 'inline' : false,
-  minify: !dev,
-  keepNames: true,
-  legalComments: 'none',
-  logLevel: 'warning',
-  define: { global: 'globalThis' },
-};
+const common = commonOptions(dev);
 
 const nodeShims = {
   name: 'owc-node-shims',
@@ -54,10 +47,13 @@ cpSync(path.join(pkg, 'wasm/owc_wasm_bg.wasm'), path.join(dist, 'owc_wasm_bg.was
 cpSync(path.join(root, 'node_modules/@sqlite.org/sqlite-wasm/dist/sqlite3.wasm'), path.join(dist, 'owc-sqlite3.wasm'));
 cpSync(path.join(pkg, 'src/index.d.ts'), path.join(dist, 'index.d.ts'));
 
+const languages = await buildLanguages({ common, dev });
+
 console.log('▶ demo site → dist/web');
 rmSync(web, { recursive: true, force: true });
 mkdirSync(web, { recursive: true });
 cpSync(dist, web, { recursive: true });
+publishLanguages(languages, web);
 // demo.js + demo.css (Monaco's styles and the codicon font) + Monaco's language workers, all
 // self-hosted: the page is cross-origin isolated (COEP require-corp), so nothing comes from a CDN.
 const monacoEsm = path.join(root, 'node_modules/monaco-editor/esm/vs');
@@ -77,7 +73,7 @@ await build({
   format: 'esm',
   outdir: web,
   assetNames: 'assets/[name]-[hash]',
-  external: ['./openwebcontainer.js'],
+  plugins: [workspaceImports],
   loader: { '.css': 'css', '.ttf': 'file' },
 });
 for (const f of ['index.html', 'style.css', 'favicon.svg']) {
@@ -85,24 +81,18 @@ for (const f of ['index.html', 'style.css', 'favicon.svg']) {
 }
 const templateKeys = packAll(path.join(web, 'templates'));
 
-// The small examples (examples/<name>/): bundle each main.js, pointing `openwebcontainer` at the
-// built API at the site root, and copy the HTML. Served at /examples/.
+// The small examples (examples/<name>/): bundle each main.js, pointing `@openwebcontainer/*`
+// at the built packages on the site, and copy the HTML. Served at /examples/.
 const examples = readdirSync(path.join(root, 'examples'), { withFileTypes: true })
   .filter((e) => e.isDirectory() && e.name !== 'demo' && existsSync(path.join(root, 'examples', e.name, 'main.js')))
   .map((e) => e.name);
-const owcExternal = {
-  name: 'owc-external',
-  setup(b) {
-    b.onResolve({ filter: /^openwebcontainer$/ }, () => ({ path: '/openwebcontainer.js', external: true }));
-  },
-};
 await build({
   ...common,
   minify: false,
   entryPoints: examples.map((name) => ({ in: path.join(root, 'examples', name, 'main.js'), out: `${name}/main` })),
   format: 'esm',
   outdir: path.join(web, 'examples'),
-  plugins: [owcExternal],
+  plugins: [workspaceImports],
 });
 for (const f of ['index.html', 'style.css', 'code-view.js']) cpSync(path.join(root, 'examples', f), path.join(web, 'examples', f));
 for (const name of examples) {

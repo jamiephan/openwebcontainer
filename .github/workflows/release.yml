@@ -81,8 +81,8 @@ jobs:
       - name: Package artifacts
         run: |
           mkdir -p release
-          VERSION=$(node -p "require('./packages/openwebcontainer/package.json').version")
-          (cd packages/openwebcontainer && npm pack --pack-destination ../../release)
+          VERSION=$(node -p "require('./packages/nodejs/package.json').version")
+          npm pack --workspaces --pack-destination release
           tar -C dist -czf "release/openwebcontainer-web-v${VERSION}.tar.gz" web
           (cd release && sha256sum * > SHA256SUMS.txt)
           ls -la release
@@ -91,7 +91,6 @@ jobs:
           name: release
           path: |
             dist/web
-            packages/openwebcontainer/dist
             release
           if-no-files-found: error
 
@@ -176,4 +175,12 @@ jobs:
         with:
           name: release
       - name: npm publish
-        run: npm publish ./release/openwebcontainer-*.tgz --access public
+        # nodejs first: the language packages have it as a peer dependency. A version that is already
+        # on npm is skipped, so a run that failed half way can be repeated.
+        run: |
+          for name in nodejs python ruby php java; do
+            tarball=$(ls ./release/openwebcontainer-$name-*.tgz)
+            spec=$(tar -xzOf "$tarball" package/package.json | node -p 'const p = JSON.parse(require("fs").readFileSync(0)); `${p.name}@${p.version}`')
+            if npm view "$spec" version > /dev/null 2>&1; then echo "$spec is already published"; continue; fi
+            npm publish "$tarball" --access public
+          done

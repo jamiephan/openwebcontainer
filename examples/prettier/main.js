@@ -1,6 +1,6 @@
 // Run an npm CLI on text from the page: install Prettier once, then format the editor's code by
 // piping it into `prettier --stdin-filepath` and reading the result from stdout.
-import { WebContainer } from 'openwebcontainer';
+import { WebContainer } from '@openwebcontainer/nodejs';
 
 const $ = (id) => document.getElementById(id);
 const log = (text, cls = '') => $('log').append(Object.assign(document.createElement('span'), { className: cls, textContent: text }));

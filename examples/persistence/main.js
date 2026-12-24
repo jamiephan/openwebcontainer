@@ -1,7 +1,7 @@
 // Keep a project across page reloads: export the container's files as a binary snapshot, store it
 // in IndexedDB, and mount it again on the next visit. The container itself lives in memory, so
 // without this every reload starts from an empty file system.
-import { WebContainer } from 'openwebcontainer';
+import { WebContainer } from '@openwebcontainer/nodejs';
 
 const $ = (id) => document.getElementById(id);
 const log = (text, cls = '') => $('log').append(Object.assign(document.createElement('span'), { className: cls, textContent: text }));

@@ -50,6 +50,61 @@ export const tests = [
     },
   },
   {
+    name: 'owc:host blocking sockets serve a preview, and shebangs find interpreters on PATH',
+    async fn(page) {
+      await mount(page, {
+        // one blocking accept/recv/send loop, the way a Python or Ruby server works
+        'block.js': file(`const { net } = require('owc:host');
+          const port = net.listen(8123);
+          if (net.accept(port, 20) !== null) throw new Error('accept should time out');
+          for (let i = 0; i < 2; i++) {
+            const c = net.accept(port);
+            let req = '';
+            while (!req.includes('\\r\\n\\r\\n')) req += Buffer.from(net.recv(c.id));
+            net.send(c.id, Buffer.from('HTTP/1.0 200 OK\\r\\n\\r\\nblocking ' + req.split(' ')[1]));
+            net.close(c.id);
+          }`),
+        'interp.js': file('console.log(process.argv.slice(2).map((a) => a.split("/").pop()).join())'),
+        'script.foo': file('#!/usr/bin/foolang -x\n'),
+      });
+      const url = await page.evaluate(
+        () => new Promise((resolve) => {
+          const off = window.wc.on('server-ready', (p, u) => p === 8123 && (off(), resolve(u)));
+          window.wc.spawn('node', ['block.js']).then((p) => (window.__block = p));
+        }),
+      );
+      assert.equal(await page.evaluate(async (u) => (await fetch(u + 'hi')).text(), url), 'blocking /hi');
+      const r = await sh(page, 'curl -s http://localhost:8123/again');
+      assert.equal(r.out.trim(), 'blocking /again');
+      assert.equal(await page.evaluate(() => window.__block.exit), 0);
+      const s = await sh(page, '(echo "#!/usr/bin/env node"; cat interp.js) > /usr/local/bin/foolang; chmod +x /usr/local/bin/foolang script.foo; ./script.foo a');
+      assert.equal(s.out.trim(), '-x,script.foo,a', s.out);
+    },
+  },
+  {
+    name: 'preview: cookies set by a server come back on later requests',
+    async fn(page) {
+      await mount(page, {
+        'cookies.js': file(`require('http').createServer((q, s) => {
+          if (q.url === '/login') s.setHeader('Set-Cookie', ['sid=42; Path=/; HttpOnly', 'theme=dark; Path=/']);
+          s.end(String(q.headers.cookie));
+        }).listen(8124)`),
+      });
+      const got = await page.evaluate(async () => {
+        const ready = new Promise((resolve) => {
+          const off = window.wc.on('server-ready', (p, u) => p === 8124 && (off(), resolve(u)));
+        });
+        const proc = await window.wc.spawn('node', ['cookies.js']);
+        const url = await ready;
+        const get = async (path, init) => (await fetch(url + path, init)).text();
+        const out = [await get(''), await get('login'), await get('x'), await get('x', { credentials: 'omit' })];
+        proc.kill();
+        return out;
+      });
+      assert.deepEqual(got, ['undefined', 'undefined', 'sid=42; theme=dark', 'undefined']);
+    },
+  },
+  {
     name: 'fs API: mount, readFile, readdir, writeFile, rm, export',
     async fn(page) {
       // in its own folder: export() of the whole workdir would also copy what other tests on this
@@ -521,6 +576,47 @@ export const tests = [
       assert.equal(res.stat, 'static file');
       assert.equal(res.notFound, 404);
       await page.evaluate(async () => (await window.express).kill());
+    },
+  },
+  {
+    name: 'preview: a form POST to an absolute path keeps its method and body',
+    async fn(page) {
+      await mount(page, {
+        'form.js': file(`require('http').createServer((q, s) => {
+          let body = '';
+          q.on('data', (d) => (body += d)).on('end', () => {
+            s.setHeader('content-type', 'text/html');
+            s.end(q.url === '/' ? '<form method="post" action="/sign"><input name="who" value="Ada"></form>' : '<p>' + q.method + ' ' + q.url + ' ' + body);
+          });
+        }).listen(8125)`),
+      });
+      const text = await page.evaluate(async () => {
+        const ready = new Promise((resolve) => {
+          const off = window.wc.on('server-ready', (p, u) => p === 8125 && (off(), resolve(u)));
+        });
+        const proc = await window.wc.spawn('node', ['form.js']);
+        const frame = document.body.appendChild(document.createElement('iframe'));
+        const loaded = () => new Promise((resolve) => (frame.onload = resolve));
+        let load = loaded();
+        frame.src = await ready;
+        await load;
+        load = loaded();
+        frame.contentDocument.querySelector('form').submit();
+        await load;
+        const text = frame.contentDocument.body.textContent;
+        frame.remove();
+        proc.kill();
+        return text;
+      });
+      assert.equal(text, 'POST /sign who=Ada');
+    },
+  },
+  {
+    name: 'curl reaches a host without CORS through the proxy',
+    async fn(page) {
+      const r = await sh(page, 'curl -s https://repo1.maven.org/maven2/junit/junit/maven-metadata.xml');
+      assert.equal(r.code, 0, r.out);
+      assert.match(r.out, /<artifactId>junit<\/artifactId>/);
     },
   },
   {

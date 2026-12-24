@@ -1,10 +1,10 @@
 // End-to-end tests: boots OpenWebContainer in headless Chromium against a local
 // `wrangler dev` (which serves dist/web and the Rust proxy worker on one origin).
 //   node tests/e2e/run.mjs [--url http://127.0.0.1:8790] [--port 8790] [--only name] [--headed]
-//                          [--core] [--stress] [--templates] [--examples] [--all]
-//                          [--workers N] [--retries N] [--verbose]
+//                          [--core] [--stress] [--templates] [--examples] [--languages] [--all]
+//                          [--workers N] [--retries N] [--verbose] [--web <site dir>]
 // Suites: --core (default when no suite is given), --stress (core + slower npm/vite tests),
-// --templates (every demo starter), --examples (examples/*/), --all (everything). Suites combine.
+// --templates (every demo starter), --examples (examples/*/), --languages (tests/e2e/languages/*.mjs), --all (everything). Suites combine.
 //
 // Tests run in parallel on --workers pages (default: min(4, CPUs)). Each worker has its own
 // browser, so its own Service Worker and its own booted WebContainer: tests on different
@@ -17,6 +17,7 @@ import path from 'node:path';
 import { tests, stressTests } from './tests.mjs';
 import { templateTests } from './templates.mjs';
 import { exampleTests } from './examples.mjs';
+import { languageTests } from './languages.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const argv = process.argv.slice(2);
@@ -34,6 +35,7 @@ if (all || has('--core') || has('--stress')) suites.push(...tests);
 if (all || has('--stress')) suites.push(...stressTests);
 if (all || has('--templates')) suites.push(...templateTests);
 if (all || has('--examples')) suites.push(...exampleTests);
+if (all || has('--languages')) suites.push(...languageTests);
 if (!suites.length) suites.push(...tests);
 // Longest first, so a slow test doesn't start last and leave the other workers idle.
 const queue = suites.filter((t) => !only || t.name.includes(only)).sort((a, b) => (b.timeout || 60000) - (a.timeout || 60000));
@@ -62,7 +64,7 @@ if (!base) {
     process.execPath,
     [
       path.join(root, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--ip', '127.0.0.1', '--port', port,
-      '--inspector-port', String(Number(port) + 1000), '--var', 'BLOCK_PRIVATE:false', '--show-interactive-dev-session=false',
+      '--inspector-port', String(Number(port) + 1000), '--var', 'BLOCK_PRIVATE:false', ...(has('--web') ? ['--assets', path.resolve(opt('--web'))] : []), '--show-interactive-dev-session=false',
     ],
     { cwd: path.join(root, 'crates/owc-proxy'), stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CI: '1' } },
   );
@@ -93,9 +95,7 @@ async function bootWorker(id) {
   await page.goto(`${base}/test/index.html`);
   await page.waitForFunction(() => window.harnessReady);
   const t0 = Date.now();
-  await page.evaluate(async () => {
-    window.wc = await window.WebContainer.boot();
-  });
+  await page.evaluate(() => window.boot());
   console.log(`✔ worker ${id}: boot (${Date.now() - t0}ms)`);
   return { id, browser, ctx, page, consoleLines };
 }

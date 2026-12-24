@@ -1,0 +1,14 @@
+:root { color-scheme: light dark; --accent: #e76f00; }
+body { margin: 0; font: 16px/1.6 system-ui, sans-serif; }
+main { max-width: 34rem; margin: 3rem auto; padding: 0 1.25rem; }
+h1 { margin: 0; }
+.lead { margin: 0.25rem 0 1.5rem; opacity: 0.65; }
+main > form { display: flex; gap: 0.6rem; }
+input, button { font: inherit; padding: 0.55rem 0.9rem; border: 1px solid #8886; border-radius: 8px; }
+input { flex: 1; min-width: 0; }
+main > form button { border: 0; background: var(--accent); color: white; cursor: pointer; }
+ul { list-style: none; margin: 1.5rem 0; padding: 0; }
+li button { width: 100%; border: 0; border-top: 1px solid #8884; border-radius: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+li button::before { content: '\25cb'; margin-right: 0.75rem; color: var(--accent); }
+li .done { text-decoration: line-through; opacity: 0.55; }
+li .done::before { content: '\25cf'; }

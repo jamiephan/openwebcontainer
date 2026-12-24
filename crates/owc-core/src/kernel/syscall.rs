@@ -75,6 +75,9 @@ fn s<'a>(v: &'a Value, k: &str) -> &'a str {
 fn b(v: &Value, k: &str) -> bool {
     v.get(k).and_then(|x| x.as_bool()).unwrap_or(false)
 }
+fn sock(v: &Value) -> u32 {
+    n(v, "id").unwrap_or(0.0) as u32
+}
 fn n(v: &Value, k: &str) -> Option<f64> {
     v.get(k).and_then(|x| x.as_f64())
 }
@@ -503,6 +506,49 @@ impl Kernel {
                     Ok(id) => ok(json!(id)),
                     Err(e) => err(e, "connect", None),
                 }
+            }
+            // Blocking sockets (blocking.rs). Only blockPoll waits.
+            "blockListen" => match self.blocking_listen(pid, n(a, "port").unwrap_or(0.0) as u16) {
+                Ok(p) => ok(json!(p)),
+                Err(e) => err(e, "listen", None),
+            },
+            "blockAccept" => match self.blocking_accept(pid, n(a, "port").unwrap_or(0.0) as u16) {
+                Ok((id, port)) => ok(json!({ "id": id, "remotePort": port })),
+                Err(e) => err(e, "accept", None),
+            },
+            "blockConnect" => match self.blocking_connect(pid, n(a, "port").unwrap_or(0.0) as u16) {
+                Ok(id) => ok(json!(id)),
+                Err(e) => err(e, "connect", None),
+            },
+            "blockRecv" => match self.blocking_recv(sock(a), n(a, "len").unwrap_or(65536.0) as usize, b(a, "peek")) {
+                Ok(d) => ok_bin(Value::Null, &d),
+                Err(e) => err(e, "recv", None),
+            },
+            "blockSend" => match self.blocking_send(sock(a), req.bin.clone()) {
+                Ok(w) => ok(json!(w)),
+                Err(e) => err(e, "send", None),
+            },
+            "blockShutdown" => {
+                self.net_end(sock(a));
+                ok(Value::Null)
+            }
+            "blockClose" => {
+                self.blocking_close(sock(a));
+                ok(Value::Null)
+            }
+            "blockPoll" => {
+                let list = |k: &str| -> Vec<u32> {
+                    let items = a.get(k).and_then(|v| v.as_array());
+                    items.map(|v| v.iter().filter_map(|x| x.as_u64()).map(|x| x as u32).collect()).unwrap_or_default()
+                };
+                let ports = list("ports").into_iter().map(|p| p as u16).collect();
+                let wait = self.blocking_poll(ports, list("socks"), n(a, "timeout").filter(|t| *t >= 0.0));
+                let (k, chan) = (self.clone(), self.0.cur_chan.get());
+                self.spawn_task(async move {
+                    let r = wait.await;
+                    k.0.host.complete_syscall(pid, chan, ok(json!({ "ports": r.ports, "socks": r.socks })));
+                });
+                return None;
             }
             "listenUnix" => {
                 let path = p("path");

@@ -1,0 +1,18 @@
+:root { color-scheme: light dark; --accent: #0b7285; }
+body { margin: 0; font: 16px/1.6 system-ui, sans-serif; }
+main { max-width: 38rem; margin: 2.5rem auto; padding: 0 1.25rem; }
+h1 { margin: 0; }
+a { color: var(--accent); }
+.lead { margin: 0.25rem 0 1.5rem; opacity: 0.75; }
+form { display: flex; gap: 0.6rem; }
+form input { flex: 1; min-width: 0; }
+form input, button { font: inherit; padding: 0.5rem 0.8rem; border: 1px solid #8886; border-radius: 8px; }
+form button { border: 0; background: var(--accent); color: white; cursor: pointer; }
+ul { list-style: none; margin: 1.5rem 0; padding: 0; }
+li { display: flex; justify-content: space-between; align-items: center; padding: 0.5rem 0; border-top: 1px solid #8884; }
+label { flex: 1; cursor: pointer; }
+label input { margin-right: 0.75rem; accent-color: var(--accent); }
+small { margin-left: 0.6rem; opacity: 0.65; }
+li button { padding: 0.2rem 0.6rem; background: none; color: inherit; font-size: 0.85rem; cursor: pointer; }
+pre { padding: 0.9rem 1rem; border-radius: 8px; background: #8882; font-size: 0.8rem; overflow-x: auto; }
+pre:empty { display: none; }

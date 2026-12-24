@@ -98,7 +98,7 @@ jobs:
           name: build
           path: |
             dist/web
-            packages/openwebcontainer/dist
+            packages/*/dist
           if-no-files-found: error
           retention-days: 7
       - name: Build worker
@@ -176,7 +176,7 @@ jobs:
       - name: Install Chromium system deps
         if: steps.pw-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
-      - name: Browser E2E (core, stress, templates, examples)
+      - name: Browser E2E (core, stress, templates, examples, languages)
         run: node tests/e2e/run.mjs --all --workers 4 --retries 1
       - name: Proxy smoke tests
         run: |

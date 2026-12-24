@@ -38,7 +38,8 @@ flowchart LR
 | `crates/owc-jsmod` | Dependency-free JS lexer: ESM import analysis/rewriting, CJS export detection (cjs-module-lexer semantics), syntax detection. |
 | `crates/owc-wasm` | `wasm-bindgen` bindings: `OwcKernel` + `Hasher`, `Hmac`, `pbkdf2`, `ZStream`, `zlib`. |
 | `crates/owc-proxy` | Standalone Cloudflare Worker (workers-rs): CORS proxy, npm mirror, TCP relay, static hosting. |
-| `packages/openwebcontainer` | JS: public API, kernel worker, process worker runtime, Node builtins, Service Worker. |
+| `packages/nodejs` | JS: public API, kernel worker, process worker runtime, Node builtins, Service Worker. |
+| `packages/{python,ruby,php,java}` | Language packages: a launcher that runs in a process worker, plus the language's WebAssembly runtime (see [Languages](#languages)). |
 | `examples/*` | Small single-purpose examples of the API (`hello-node`, `express-preview`, `terminal`, `filesystem`, `processes`, `vite-hmr`). |
 | `examples/demo` | Demo IDE (xterm.js terminal, editor, preview); framework starters in `examples/demo/templates/`. |
 | `tests/e2e` | Playwright suite run against `wrangler dev`. |
@@ -93,9 +94,9 @@ shared buffer are streamed in chunks (`{t:'more'}` handshake).
 |---|---|
 | fs | `stat exists access readFile writeFile readdir mkdir rmdir unlink rm rename copyFile cp symlink readlink link realpath chmod utimes truncate mkdtemp open close read write fstat ftruncate watch unwatch` |
 | modules | `resolve loadCjs registerBuiltins rewriteCjs` |
-| host (`hostSys`, answered by the kernel worker's JS host) | `stripTypes tsMode loadAsset` |
+| host (`hostSys`, answered by the kernel worker's JS host) | `stripTypes tsMode loadAsset assetUrl fetch` |
 | process | `spawn spawnSync kill chdir signals ttyRaw ttySize ps sleep exit info` |
-| net | `listen unlisten connect` |
+| net | `listen unlisten connect`, and `blockListen blockAccept blockConnect blockRecv blockSend blockShutdown blockClose blockPoll` (see [Languages](#languages)) |
 
 Asynchronous messages (fire-and-forget): `write`, `stdinStart/stdinStop`, `readAsync`,
 `childWrite/childEnd`, `sockWrite/sockEnd/sockClose`, `exit`, `event`. Kernel → worker messages:
@@ -259,6 +260,34 @@ non-optional peers, skip optional native packages (`os`/`cpu`, except `wasm32` o
 `.bin`, write lockfile v3. Lifecycle scripts of dependencies are skipped (reported).
 `npm run` executes scripts through `jsh` with `node_modules/.bin` on `PATH` and `pre`/`post`
 hooks; `npx` runs local bins or installs into `/home/.npm/_npx/<pkg>`.
+
+## Languages
+
+A language package is data: command names, asset URLs and a launcher script (`LanguagePackage` in
+`packages/nodejs/src/index.d.ts`). `boot({ languages })` writes one small script per command to
+`/usr/local/bin`:
+
+```js
+#!/usr/bin/env node
+require('owc:host').runAsset('python/launcher.js');
+```
+
+So `python app.py` is a normal process: a worker running the Node runtime, whose program loads the
+language's wasm and connects it to the container. Files go through the runtime's synchronous `fs`, so
+every language sees the same VFS. The kernel worker fetches each asset on first use and keeps it for
+the container's lifetime (`*.gz` assets are decompressed, as static hosts limit file sizes).
+
+Launchers get what Node's API lacks from `owc:host` (`src/runtime/host.js`):
+
+* **Blocking sockets.** Python's and Ruby's `accept()` and `recv()` block, so the worker never returns
+  to its event loop to receive `conn` and `sockData` messages. For these sockets the kernel queues
+  connections and buffers bytes (`kernel/blocking.rs`). `blockPoll` is a deferred syscall that waits for
+  any of a set of ports and sockets; the other operations answer at once, with `EAGAIN` if there is
+  nothing yet. Both kinds of socket talk to each other and to previews.
+* **Synchronous HTTP** (`fetchSync`), done by the kernel worker: directly for GET and HEAD when the
+  server allows CORS, through the proxy otherwise.
+
+A `#!` line may name any interpreter on `PATH`, so `./script.py` works too.
 
 ## Security model
 

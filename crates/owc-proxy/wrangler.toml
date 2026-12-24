@@ -39,8 +39,9 @@ workers_dev = true
 # Locked down for a public site. The npm mirror (/__owc/npm) always uses NPM_REGISTRY and is not
 # affected by this list, so `npm install` keeps working. Google Fonts is for `next/font/google`
 # in the Next.js starter. api.anthropic.com is for the AI SDK and LangChain starters, when the user
-# sets their own ANTHROPIC_API_KEY.
-ALLOWED_HOSTS = "registry.npmjs.org,*.npmjs.org,github.com,*.github.com,*.githubusercontent.com,example.com,jsonplaceholder.typicode.com,fonts.googleapis.com,fonts.gstatic.com,api.anthropic.com"
+# sets their own ANTHROPIC_API_KEY. PyPI, RubyGems, Packagist, WordPress and Maven Central are for the other
+# languages' starters.
+ALLOWED_HOSTS = "registry.npmjs.org,*.npmjs.org,github.com,*.github.com,*.githubusercontent.com,example.com,jsonplaceholder.typicode.com,fonts.googleapis.com,fonts.gstatic.com,api.anthropic.com,pypi.org,files.pythonhosted.org,rubygems.org,*.rubygems.org,packagist.org,*.packagist.org,getcomposer.org,repo1.maven.org,wpackagist.org,downloads.wordpress.org"
 BLOCK_PRIVATE = "true"
 # Raw TCP is not needed by the demo templates.
 RELAY_ENABLED = "false"

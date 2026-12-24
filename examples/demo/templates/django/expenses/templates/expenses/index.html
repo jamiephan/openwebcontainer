@@ -1,0 +1,63 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Expenses</title>
+    <link rel="stylesheet" href="{% static 'expenses/style.css' %}">
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Expenses</h1>
+        <a href="{% url 'admin:index' %}">Admin</a>
+      </header>
+
+      {% for message in messages %}<p class="message" role="status">{{ message }}</p>{% endfor %}
+
+      <form method="post" class="add">
+        {% csrf_token %}
+        {% for field in form %}
+        <div>
+          {{ field.label_tag }} {{ field }} {{ field.errors }}
+        </div>
+        {% endfor %}
+        <button>Add</button>
+      </form>
+
+      <nav aria-label="Categories">
+        {% for value, label in categories %}
+        <a href="{% url 'expenses:index' %}{% if value %}?category={{ value }}{% endif %}"{% if value == category %} aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+      </nav>
+
+      <table>
+        <tbody>
+          {% for expense in expenses %}
+          <tr>
+            <td>{{ expense.description }}<small>{{ expense.get_category_display }}, {{ expense.date|date:"j M" }}</small></td>
+            <td class="amount">{{ expense.amount }}</td>
+            <td>
+              <form method="post" action="{{ expense.pk }}/delete/">
+                {% csrf_token %}
+                <button aria-label="Delete {{ expense.description }}">×</button>
+              </form>
+            </td>
+          </tr>
+          {% empty %}
+          <tr><td>Nothing here yet.</td></tr>
+          {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr><th>Total</th><td class="amount">{{ total|floatformat:2 }}</td><td></td></tr>
+        </tfoot>
+      </table>
+
+      <footer>
+        Django {{ version }}, SQLite. For the admin, create an account first:
+        <code>python manage.py createsuperuser</code>
+      </footer>
+    </main>
+  </body>
+</html>

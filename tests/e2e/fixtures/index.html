@@ -6,6 +6,12 @@
 <script type="module">
   import { WebContainer } from '/openwebcontainer.js';
   window.WebContainer = WebContainer;
+  // boot with every language package the build produced (they download nothing until used)
+  const names = await (await fetch('/lang/index.json')).json();
+  window.boot = async () => {
+    const languages = await Promise.all(names.map(async (n) => (await import(`/lang/${n}/index.js`))[n]()));
+    window.wc = await WebContainer.boot({ languages });
+  };
   // helper: run a command and collect its output
   window.run = async (cmd, args = [], opts = {}) => {
     const wc = window.wc;

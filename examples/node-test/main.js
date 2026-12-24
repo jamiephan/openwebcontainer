@@ -1,6 +1,6 @@
 // Run a test suite with Node's built-in test runner (`node --test`), show its report, and read the
 // pass/fail counts from its summary. "Break the code" edits cart.js and runs the tests again.
-import { WebContainer } from 'openwebcontainer';
+import { WebContainer } from '@openwebcontainer/nodejs';
 
 const $ = (id) => document.getElementById(id);
 const log = (text, cls = '') => $('log').append(Object.assign(document.createElement('span'), { className: cls, textContent: text }));

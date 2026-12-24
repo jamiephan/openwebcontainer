@@ -49,6 +49,7 @@ header {
 .templates { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 .templates label { color: var(--dim); }
 #template { min-width: 180px; height: 30px; }
+#language { height: 30px; }
 .icon-btn { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; color: var(--dim); }
 .icon-btn:hover:not(:disabled) { color: var(--fg); }
 .icon-btn:disabled { opacity: .4; cursor: default; }
@@ -320,6 +321,7 @@ dialog.quick-open::backdrop { background: #0006; }
   .nav.github .ci { font-size: 20px; width: 20px; }
   .templates { flex: 1; min-width: 0; margin-left: 0; gap: 6px; }
   #template { flex: 1; min-width: 0; width: 100%; height: 40px; }
+  #language { flex-shrink: 0; max-width: 34vw; height: 40px; }
   .icon-btn { width: 40px; height: 40px; flex-shrink: 0; }
   .icon-btn .ci { font-size: 18px; width: 18px; }
   .status { order: 4; flex-basis: 100%; max-width: none; padding: 0 2px 2px; }

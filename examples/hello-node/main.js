@@ -1,5 +1,5 @@
 // The smallest useful program: boot → mount → spawn → read output → exit code.
-import { WebContainer } from 'openwebcontainer';
+import { WebContainer } from '@openwebcontainer/nodejs';
 
 const logEl = document.getElementById('log');
 const log = (text, cls = '') => logEl.append(Object.assign(document.createElement('span'), { className: cls, textContent: text }));

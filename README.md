@@ -1,14 +1,14 @@
 # OpenWebContainer
 
-[![npm version](https://img.shields.io/npm/v/openwebcontainer)](https://www.npmjs.com/package/openwebcontainer)
-[![npm downloads](https://img.shields.io/npm/dm/openwebcontainer)](https://www.npmjs.com/package/openwebcontainer)
+[![npm version](https://img.shields.io/npm/v/@openwebcontainer/nodejs)](https://www.npmjs.com/package/@openwebcontainer/nodejs)
+[![npm downloads](https://img.shields.io/npm/dm/@openwebcontainer/nodejs)](https://www.npmjs.com/package/@openwebcontainer/nodejs)
 [![CI](https://img.shields.io/github/actions/workflow/status/jamiephan/openwebcontainer/ci.yml?branch=main&label=CI)](https://github.com/jamiephan/openwebcontainer/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/npm/l/openwebcontainer)](LICENSE)
+[![License: MIT](https://img.shields.io/npm/l/@openwebcontainer/nodejs)](LICENSE)
 [![Node.js emulated](https://img.shields.io/badge/emulates-Node.js%2026.14.0-339933?logo=nodedotjs&logoColor=white)](docs/NODE_COMPAT.md)
-[![npm unpacked size](https://img.shields.io/npm/unpacked-size/openwebcontainer)](https://www.npmjs.com/package/openwebcontainer)
+[![npm unpacked size](https://img.shields.io/npm/unpacked-size/@openwebcontainer/nodejs)](https://www.npmjs.com/package/@openwebcontainer/nodejs)
 
 OpenWebContainer runs Node.js programs, `npm install`, a shell and real dev servers inside a
-browser tab. The kernel is written in Rust and compiled to WebAssembly, and the public API is
+browser tab, and Python, Ruby, PHP and Java programs next to them. The kernel is written in Rust and compiled to WebAssembly, and the public API is
 compatible with the core of [`@webcontainer/api`](https://webcontainers.io).
 
 **Live demo:** <https://owc-demo.jamiephan.net> (deployed from `main`)
@@ -22,7 +22,7 @@ compatible with the core of [`@webcontainer/api`](https://webcontainers.io).
 ## Install
 
 ```bash
-npm install openwebcontainer
+npm install @openwebcontainer/nodejs
 ```
 
 The package is an ES module with TypeScript types. Its `dist/` folder contains:
@@ -36,13 +36,41 @@ The package is an ES module with TypeScript types. Its `dist/` folder contains:
 | `owc_wasm_bg.wasm` | The Rust kernel (VFS, processes, shell, npm, network). |
 | `owc-sqlite3.wasm` | SQLite for `node:sqlite`. It is only fetched when a process opens a database. |
 
-Each file is also exported as a subpath (`openwebcontainer/owc-sw.js` and so on), so a bundler
+Each file is also exported as a subpath (`@openwebcontainer/nodejs/owc-sw.js` and so on), so a bundler
 can resolve it.
+
+## Packages
+
+| Package | Adds |
+|---|---|
+| [`@openwebcontainer/nodejs`](packages/nodejs) | The container itself: `WebContainer`, the kernel, shell, Node.js and npm. Always needed. |
+| [`@openwebcontainer/python`](packages/python) | `python`, `pip` |
+| [`@openwebcontainer/ruby`](packages/ruby) | `ruby`, `gem` |
+| [`@openwebcontainer/php`](packages/php) | `php`, including `php -S` |
+| [`@openwebcontainer/java`](packages/java) | `java`, `javac` |
+
+Each language's README lists what works and what does not. They were built for a browser, so none of
+them is complete. To add languages, pass them to `boot()`:
+
+```js
+import { WebContainer } from '@openwebcontainer/nodejs';
+import { python } from '@openwebcontainer/python';
+
+const wc = await WebContainer.boot({ languages: [python()] });
+await wc.spawn('python', ['-c', 'print("hi")']);
+```
+
+A language's runtime is downloaded when one of its commands first runs, so booting stays as fast as
+without it. Programs in every language share the file system, pipes and virtual network, and their
+servers show up in `server-ready` like Node's do.
+
+**Migrating from `openwebcontainer`:** that package is now `@openwebcontainer/nodejs`. The API and the
+file names in `dist/` are the same; only the import changes.
 
 ## Quick start
 
 ```js
-import { WebContainer } from 'openwebcontainer';
+import { WebContainer } from '@openwebcontainer/nodejs';
 
 // One container per page. boot() registers the Service Worker and loads the kernel.
 const wc = await WebContainer.boot();
@@ -123,14 +151,14 @@ waits for the new worker to take control of the page.
 
 `boot()` resolves `owc-sw.js`, `owc-kernel.js`, `owc-runtime.js`, `owc_wasm_bg.wasm` and `owc-sqlite3.wasm`
 relative to the URL of `openwebcontainer.js` (`import.meta.url`). If you serve
-`node_modules/openwebcontainer/dist/` as-is and import `openwebcontainer.js` from there, no
+`node_modules/@openwebcontainer/nodejs/dist/` as-is and import `openwebcontainer.js` from there, no
 options are needed.
 
 When a bundler (Vite, webpack, …) re-bundles `openwebcontainer.js`, `import.meta.url` no
 longer points at `dist/`. Copy the five assets to a static folder and pass their URLs:
 
 ```bash
-cp node_modules/openwebcontainer/dist/{owc-sw.js,owc-kernel.js,owc-runtime.js,owc_wasm_bg.wasm,owc-sqlite3.wasm} public/
+cp node_modules/@openwebcontainer/nodejs/dist/{owc-sw.js,owc-kernel.js,owc-runtime.js,owc_wasm_bg.wasm,owc-sqlite3.wasm} public/
 ```
 
 ```js
@@ -163,7 +191,7 @@ Workers, `SharedArrayBuffer`).
 
 ## API reference
 
-The full types are in [`packages/openwebcontainer/src/index.d.ts`](packages/openwebcontainer/src/index.d.ts),
+The full types are in [`packages/nodejs/src/index.d.ts`](packages/nodejs/src/index.d.ts),
 which ships as `dist/index.d.ts`. Members marked *OWC* are extensions that `@webcontainer/api`
 does not have.
 

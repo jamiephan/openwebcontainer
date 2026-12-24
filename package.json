@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "workspaces": [
-    "packages/openwebcontainer"
+    "packages/*"
   ],
   "scripts": {
     "build": "node scripts/build.mjs",

@@ -179,14 +179,14 @@ WebAssembly builds where they exist (e.g. `esbuild` → `esbuild-wasm`, `rollup`
 | WebContainer mechanism | OpenWebContainer implementation |
 |---|---|
 | Kernel in WASM | `crates/owc-core` (Rust) compiled to WASM via `crates/owc-wasm`; runs in a dedicated worker (`src/kernel-worker.js`) |
-| Comlink RPC to a hidden iframe | `postMessage` RPC from the API (`packages/openwebcontainer/src/index.js`) to the kernel worker; same public API shape |
+| Comlink RPC to a hidden iframe | `postMessage` RPC from the API (`packages/nodejs/src/index.js`) to the kernel worker; same public API shape |
 | SAB/Atomics syscalls | `src/runtime/rt.js` (worker) ⇄ `OwcKernel.syscall()`; 4 MiB shared buffer with chunked large responses |
 | Processes = workers | `Kernel::spawn` → `Host::spawn_worker` (module workers running `owc-runtime.js`) or native Rust processes |
 | jsh | `crates/owc-core/src/shell` — POSIX-ish parser/executor, line editor, completion, history |
 | coreutils | `crates/owc-core/src/builtins.rs` (coreutils: ls, cat, cp, grep, find, sort, curl, …) and `crates/owc-core/src/applets/` (busybox-style: sed, awk, tar, gzip, xxd, …), over 140 commands in total, run as native processes |
 | In-memory FS | `crates/owc-core/src/vfs.rs` — inode VFS with symlinks/hard links, watchers, JSON & binary snapshots |
 | Module loading | CJS loader in `src/runtime/loader.js`; **native browser ESM** served by the Service Worker with specifiers rewritten in Rust (`crates/owc-jsmod`, a lexer that agrees with Node's `es-module-lexer`/`cjs-module-lexer` on 26.6k real npm files) |
-| Node builtins | `packages/openwebcontainer/src/node/*` (fs, http, net, child_process, crypto & zlib backed by Rust, util.inspect ported from Node, …) |
+| Node builtins | `packages/nodejs/src/node/*` (fs, http, net, child_process, crypto & zlib backed by Rust, util.inspect ported from Node, …) |
 | Virtual TCP + preview SW | `kernel/net.rs` (paired socket ids, real HTTP/1.1 bytes) + `src/sw.js` (path-based previews `/__owc/p/<id>-<port>/`) |
 | Preview script | injected by the SW into preview documents: tunnels WebSockets (Vite HMR works) and rewrites `fetch`/XHR to `localhost` |
 | Turbo package manager | `crates/owc-core/src/npm` — semver resolution, npm-style hoisting, parallel fetch, sha512 integrity, tar/gzip in Rust, lockfile v3, `.bin` links, `npx`, pnpm/yarn shims, WASM substitutes |

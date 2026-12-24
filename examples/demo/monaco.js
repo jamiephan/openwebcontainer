@@ -12,6 +12,15 @@ import 'monaco-editor/languages/definitions/scss/register';
 import 'monaco-editor/languages/definitions/less/register';
 import 'monaco-editor/languages/definitions/html/register';
 import 'monaco-editor/languages/definitions/markdown/register';
+import 'monaco-editor/languages/definitions/python/register';
+import 'monaco-editor/languages/definitions/ruby/register';
+import 'monaco-editor/languages/definitions/php/register';
+import 'monaco-editor/languages/definitions/java/register';
+import 'monaco-editor/languages/definitions/ini/register';
+import 'monaco-editor/languages/definitions/shell/register';
+import 'monaco-editor/languages/definitions/sql/register';
+import 'monaco-editor/languages/definitions/xml/register';
+import 'monaco-editor/languages/definitions/yaml/register';
 import 'monaco-editor/languages/features/css/register';
 import 'monaco-editor/languages/features/html/register';
 import 'monaco-editor/languages/features/json/register';
@@ -60,8 +69,10 @@ const LANGUAGES = {
   css: 'css', scss: 'scss', less: 'less', pcss: 'css', postcss: 'css',
   html: 'html', htm: 'html', xhtml: 'html', vue: 'html', svelte: 'html', astro: 'html', hbs: 'handlebars',
   md: 'markdown', markdown: 'markdown', mdx: 'markdown',
+  py: 'python', pyi: 'python', rb: 'ruby', ru: 'ruby', rake: 'ruby', gemspec: 'ruby', erb: 'html', php: 'php', java: 'java',
+  ini: 'ini', toml: 'ini', properties: 'ini', sh: 'shell', bash: 'shell', sql: 'sql', xml: 'xml', yaml: 'yaml', yml: 'yaml',
 };
-const FILENAMES = { '.babelrc': 'json', '.eslintrc': 'json', '.prettierrc': 'json', '.swcrc': 'json' };
+const FILENAMES = { '.babelrc': 'json', '.eslintrc': 'json', '.prettierrc': 'json', '.swcrc': 'json', gemfile: 'ruby', rakefile: 'ruby', 'composer.lock': 'json' };
 
 /** Monaco language id for a path, from its file name / extension (plaintext when unknown). */
 export function languageFor(path) {

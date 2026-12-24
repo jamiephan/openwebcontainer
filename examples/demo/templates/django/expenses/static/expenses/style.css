@@ -1,0 +1,163 @@
+:root {
+  color-scheme: light dark;
+  --accent: light-dark(#0c4b33, #7fd8ae);
+  --on-accent: light-dark(#fff, #0b1f17);
+  --line: light-dark(#d9e0dc, #38443e);
+  --muted: light-dark(#5c6b64, #9aa8a1);
+  --error: light-dark(#b3261e, #ff9d94);
+  font: 16px/1.5 system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+main {
+  max-width: 40rem;
+  margin: 8vh auto;
+  padding: 0 1rem;
+}
+
+header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+h1 {
+  margin: 0;
+  font-size: 2rem;
+}
+
+a {
+  color: var(--accent);
+}
+
+input,
+select,
+button {
+  font: inherit;
+  color: inherit;
+}
+
+.message {
+  margin: 1rem 0 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.4rem;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.add {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr auto auto;
+  gap: 0.75rem;
+  align-items: start;
+  margin: 1.5rem 0;
+}
+
+.add label {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.add input,
+.add select {
+  width: 100%;
+  height: 2.5rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: Canvas;
+}
+
+.add button {
+  height: 2.5rem;
+  margin-top: 1.275rem;
+  padding: 0 1rem;
+  border: 0;
+  border-radius: 0.4rem;
+  background: var(--accent);
+  color: var(--on-accent);
+  cursor: pointer;
+}
+
+.errorlist {
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+  color: var(--error);
+}
+
+nav {
+  display: flex;
+  gap: 1rem;
+}
+
+nav a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+nav a[aria-current] {
+  color: inherit;
+  box-shadow: 0 2px var(--accent);
+}
+
+table {
+  width: 100%;
+  margin-top: 0.75rem;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--line);
+  text-align: left;
+}
+
+small {
+  display: block;
+  color: var(--muted);
+}
+
+.amount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+tfoot .amount {
+  font-weight: 700;
+}
+
+td:last-child:not(:only-child) {
+  width: 2.5rem;
+  text-align: right;
+}
+
+td button {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 1.25rem;
+  cursor: pointer;
+}
+
+footer {
+  margin-top: 2rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+@media (max-width: 36rem) {
+  .add {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .add button {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+}
