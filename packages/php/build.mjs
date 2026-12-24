@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import path from 'node:path';
+import { download } from '../../scripts/download.mjs';
 
 const PHP = '8.5';
 /** The patch release in the php-wasm 0.2.0 builds, reported by `php -S`. */
@@ -26,27 +26,15 @@ const EXTENSIONS = {
 };
 
 const COMPOSER = {
-  url: 'https://getcomposer.org/download/2.11.4/composer.phar',
+  // The same file in both places.
+  urls: [
+    'https://github.com/composer/composer/releases/download/2.11.4/composer.phar',
+    'https://getcomposer.org/download/2.11.4/composer.phar',
+  ],
   integrity: 'sha256-Vk6O8cCfCNPjJEtlLmE3nuUVOo6gFN684EkKyfgeyN4=',
 };
 
-/** Download once into node_modules/.cache, refusing anything but the pinned bytes. */
-async function download(root, url, integrity) {
-  const [algorithm, expected] = integrity.split(/-(.*)/);
-  const cache = path.join(root, 'node_modules/.cache/owc-php', url.split('/').pop());
-  const matches = (bytes) => createHash(algorithm).update(bytes).digest('base64') === expected;
-  if (existsSync(cache)) {
-    const bytes = readFileSync(cache);
-    if (matches(bytes)) return bytes;
-  }
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (!matches(bytes)) throw new Error(`integrity mismatch for ${url}`);
-  mkdirSync(path.dirname(cache), { recursive: true });
-  writeFileSync(cache, bytes);
-  return bytes;
-}
+const cacheDir = (root) => path.join(root, 'node_modules/.cache/owc-php');
 
 /** Files of an npm tarball: name (without `package/`) → contents. */
 function untar(tgz) {
@@ -65,7 +53,8 @@ function untar(tgz) {
 async function extensionPackage(root, name, integrity) {
   const installed = path.join(root, 'node_modules', `php-wasm-${name}`);
   if (existsSync(installed)) return (file) => readFileSync(path.join(installed, file));
-  const files = untar(await download(root, `https://registry.npmjs.org/php-wasm-${name}/-/php-wasm-${name}-${VERSION}.tgz`, `sha512-${integrity}`));
+  const url = `https://registry.npmjs.org/php-wasm-${name}/-/php-wasm-${name}-${VERSION}.tgz`;
+  const files = untar(await download({ urls: [url], integrity: `sha512-${integrity}` }, cacheDir(root)));
   return (file) => {
     if (!files.has(file)) throw new Error(`php-wasm-${name} has no ${file}`);
     return files.get(file);
@@ -125,7 +114,7 @@ export default async function build({ pkg, dist, root, common, dev }) {
   length.writeUInt32BE(header.length);
   writeFileSync(path.join(dist, 'extensions.bin.gz'), gzipSync(Buffer.concat([length, header, ...libraries.map(([, d]) => d)]), { level: 9 }));
 
-  writeFileSync(path.join(dist, 'composer.phar'), await download(root, COMPOSER.url, COMPOSER.integrity));
+  writeFileSync(path.join(dist, 'composer.phar'), await download(COMPOSER, cacheDir(root)));
 
   for (const file of ['index.js', 'index.d.ts']) cpSync(path.join(pkg, 'src', file), path.join(dist, file));
   cpSync(path.join(pkg, 'licenses'), path.join(dist, 'licenses'), { recursive: true });

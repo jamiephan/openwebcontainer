@@ -2,20 +2,20 @@
 //   pyodide.asm.js/.wasm  Pyodide's interpreter, with two hooks added
 //   stdlib.zip            Python's standard library, adapted (below) and compiled to bytecode
 //   pip.zip               pip from PyPI, compiled to bytecode
-import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build as esbuild } from 'esbuild';
+import { download } from '../../scripts/download.mjs';
 
 const PIP = {
-  url: 'https://files.pythonhosted.org/packages/81/58/267b69da183283de67d6f1567dca30b7725f556a5a96451a096e426097e4/pip-26.3.1-py3-none-any.whl',
-  sha256: '5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb',
+  urls: ['https://files.pythonhosted.org/packages/81/58/267b69da183283de67d6f1567dca30b7725f556a5a96451a096e426097e4/pip-26.3.1-py3-none-any.whl'],
+  integrity: 'sha256-Wgj0cCXX0lAsoUNAFwmLqa0mqyU8v96AZapKzMDSKvs=',
 };
 const TZDATA = {
-  url: 'https://files.pythonhosted.org/packages/0a/66/9a06c2227fedfd4919f0eaaa8b94377d9730882a7e4f95823c9a331ab5e1/tzdata-2026.6-py2.py3-none-any.whl',
-  sha256: '0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec',
+  urls: ['https://files.pythonhosted.org/packages/0a/66/9a06c2227fedfd4919f0eaaa8b94377d9730882a7e4f95823c9a331ab5e1/tzdata-2026.6-py2.py3-none-any.whl'],
+  integrity: 'sha256-ChDuxuE+8Wtif6vtml8rphpiscZ/MnMF9OfkEqcLSuw=',
 };
 
 /** Replace texts that must be there: a new Pyodide version that changes them has to fail the build. */
@@ -200,20 +200,6 @@ from . import _base, _importhook
 `],
   ],
 };
-
-/** Download once, into the build cache. */
-async function download({ url, sha256 }, cache) {
-  const file = path.join(cache, path.basename(url));
-  if (!existsSync(file)) {
-    const r = await fetch(url);
-    if (!r.ok) throw new Error(`HTTP ${r.status} for ${url}`);
-    mkdirSync(cache, { recursive: true });
-    writeFileSync(file, new Uint8Array(await r.arrayBuffer()));
-  }
-  const data = readFileSync(file);
-  if (createHash('sha256').update(data).digest('hex') !== sha256) throw new Error(`${file} does not have the expected checksum`);
-  return data;
-}
 
 export default async function build({ pkg, dist, root, common }) {
   const require = createRequire(path.join(pkg, 'package.json'));
